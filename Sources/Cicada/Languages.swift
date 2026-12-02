@@ -31,6 +31,10 @@ let targetLanguages: [Lang] = [
     .init(name: "Português", locale: "pt", code: "pt"),
 ]
 
+let subtitleTargetLanguages = targetLanguages + [
+    .init(name: "Bahasa Indonesia", locale: "id", code: "id"),
+]
+
 func translationCode(forSystemLanguage id: String) -> String {
     let locale = Locale(identifier: id)
     let lang = locale.language.languageCode?.identifier ?? "en"
@@ -82,7 +86,7 @@ func speakLocale(forLanguage code: String) -> String {
 }
 
 func targetName(_ code: String) -> String {
-    targetLanguages.first(where: { $0.code == code })?.name
+    subtitleTargetLanguages.first(where: { $0.code == code })?.name
         ?? Locale.current.localizedString(forIdentifier: code) ?? code
 }
 

@@ -564,7 +564,7 @@ struct OnboardingView: View {
         [("auto", L("自动识别"))] + sourceLanguages.map { ($0.locale, $0.name) }
     }
     private var targetOptions: [(id: String, title: String)] {
-        [("system", L("跟随系统"))] + targetLanguages.map { ($0.code, $0.name) }
+        [("system", L("跟随系统"))] + subtitleTargetLanguages.map { ($0.code, $0.name) }
     }
 
     // MARK: Step 4: speaking, only for those who want it

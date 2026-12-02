@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Cicada (知了, formerly Live Subs) turns what a computer plays into live translated subtitles and meeting notes, keeps each meeting as a bilingual record, and speaks what you say back into the room in their language. The Mac app (menu bar) is the main one; `windows/`, `android/`, `linux/` and `ios/` are ports with their own AGENTS.md. This file covers the whole repo and the Mac app.
+Cicada (知了, formerly Live Subs) provides live translated subtitles, meeting notes, bilingual records and spoken interpreting. The Mac menu bar app is the reference; `windows/`, `android/`, `linux/` and `ios/` have their own AGENTS.md. This file covers the whole repo and the Mac app.
+
+For Indonesian integration, read and update `docs/rencana-integrasi-bahasa-indonesia.md`.
 
 ## Scope
 

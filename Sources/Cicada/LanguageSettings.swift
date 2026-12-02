@@ -19,7 +19,7 @@ struct LanguageSettings: View {
                 SettingsRow(title: L("翻译成"), detail: targetDetail, divider: false) {
                     PillMenu(value: settings.target == "system" ? L("跟随系统（\(targetName(model.listen.resolvedTarget))）")
                                                                 : targetName(settings.target),
-                             options: [("system", L("跟随系统"))] + targetLanguages.map { ($0.code, $0.name) }) {
+                             options: [("system", L("跟随系统"))] + subtitleTargetLanguages.map { ($0.code, $0.name) }) {
                         model.targetSelection = $0
                     }
                 }

@@ -5,10 +5,17 @@ import Testing
     @Test(arguments: [
         ("zh-Hans-CN", "zh-CN"), ("zh-Hans-CA", "zh-CN"), ("zh-Hant-TW", "zh-TW"),
         ("zh-TW", "zh-TW"), ("zh-HK", "zh-TW"), ("zh-CN", "zh-CN"),
-        ("en-CA", "en"), ("ja-JP", "ja"), ("pt-BR", "pt"),
+        ("en-CA", "en"), ("ja-JP", "ja"), ("pt-BR", "pt"), ("id-ID", "id"),
     ])
     func systemLanguageMapsToTranslationCode(id: String, code: String) {
         #expect(translationCode(forSystemLanguage: id) == code)
+    }
+
+    @Test func IndonesianIsAvailableOnlyAsASubtitleTarget() {
+        #expect(subtitleTargetLanguages.first { $0.code == "id" }?.name == "Bahasa Indonesia")
+        #expect(!targetLanguages.contains { $0.code == "id" })
+        #expect(!sourceLanguages.contains { $0.code == "id" })
+        #expect(targetName("id") == "Bahasa Indonesia")
     }
 
     @Test func cjkJoinsWithoutSpaces() {
@@ -53,6 +60,7 @@ import Testing
 @Suite struct FollowSystemTests {
     @Test(arguments: [
         (["zh-Hans-CN"], "zh-CN"), (["en-US"], "en"), (["en-CA", "zh-Hans-CA"], "zh-CN"),
+        (["id-ID"], "id"),
         (["ja-JP", "zh-Hant-TW"], "zh-TW"), (["ja-JP", "en-US"], "ja"), ([String](), "zh-CN"),
     ])
     func myLanguageIsChineseWhenListed(prefs: [String], mine: String) {
@@ -62,9 +70,14 @@ import Testing
     @Test(arguments: [["en-CA", "zh-Hans-CA"], ["zh-Hans-CN", "en-US"], ["ja-JP", "en-US"], ["en-US"]])
     func subtitlesFollowMyLanguage(prefs: [String]) {
         let mine = myLanguage(systemLanguages: prefs)
-        for source in ["en", "ja", "ko", "zh-CN", nil] as [String?] where source != mine {
+        for source in ["en", "ja", "ko", "zh-CN", "id", nil] as [String?] where source != mine {
             #expect(followSystemTarget(source: source, systemLanguages: prefs) == mine)
         }
+    }
+
+    @Test func IndonesianSystemLanguageCanBeTheSubtitleTarget() {
+        #expect(followSystemTarget(source: "en", systemLanguages: ["id-ID"]) == "id")
+        #expect(followSystemTarget(source: "id", systemLanguages: ["id-ID"]) == "zh-CN")
     }
 
     @Test func speakingMyLanguageTranslatesIntoTheNextOne() {

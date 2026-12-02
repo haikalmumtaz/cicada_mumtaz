@@ -138,7 +138,7 @@ struct MenuPanelView: View {
     }
 
     private var targetOptions: [(id: String, title: String)] {
-        [("system", L("跟随系统（\(settings.systemTargetDescription())）"))] + targetLanguages.map { ($0.code, $0.name) }
+        [("system", L("跟随系统（\(settings.systemTargetDescription())）"))] + subtitleTargetLanguages.map { ($0.code, $0.name) }
     }
 
     private var heardValue: (String, String?) {
