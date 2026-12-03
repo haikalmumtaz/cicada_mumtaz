@@ -118,7 +118,7 @@ struct AICheck: Equatable {
     static func isOK(_ s: State) -> Bool { if case .ok = s { true } else { false } }
 
     static func firstStep(_ provider: AIProvider.Kind) -> StepID {
-        provider == .openrouter || provider == .openai ? .key : .text
+        provider == .openrouter || provider == .openai || provider == .chatgptSubscription ? .key : .text
     }
 
     static func classify(_ failure: LingClient.Failure, at step: StepID) -> (StepID, Reason, Int?)? {
@@ -130,6 +130,7 @@ struct AICheck: Equatable {
         case .http(let code) where code == 400 || code == 404: return (step == .key ? .key : .text, step == .key ? .serverError : .noModel, code)
         case .http(let code) where code >= 500: return (step, .serverError, code)
         case .http(let code): return (step, .serverError, code)
+        case .chatGPT(let code): return (step, code == "subscription_sharing_usage_limit_exceeded" ? .busy : .serverError, nil)
         case .noKey, .hijacked, .parse: return nil
         }
     }

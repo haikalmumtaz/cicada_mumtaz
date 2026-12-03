@@ -19,7 +19,108 @@ struct AISettingsView: View {
     @State private var open: Set<String> = []
 
     var body: some View {
-        if provider.id == .custom { customPage } else { servicePage }
+        if provider.id == .custom { customPage }
+        else if provider.id == .chatgptSubscription { chatGPTPage }
+        else { servicePage }
+    }
+
+    private var chatGPTPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            chatGPTCard
+            SettingsCard { usage }
+            Button { withAnimation(.easeOut(duration: 0.15)) { model.aiModelsOpen.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Text("自己选模型")
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(model.aiModelsOpen ? 90 : 0))
+                }
+                .font(.system(size: 13)).foregroundStyle(Palette.secondary).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if model.aiModelsOpen { SettingsCard { models } }
+            Text(footnote).font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear {
+            ling.syncChatGPTAccounts()
+            if ling.chatGPTActiveAccount?.authorized == true { Task { await ling.fetchCatalog() } }
+        }
+        .onChange(of: settings.aiProvider) { _, _ in syncDrafts(); editing = false; draft = ""; keyHint = nil }
+        .onChange(of: ling.catalog) { _, models in
+            guard settings.aiProvider == AIProvider.Kind.chatgptSubscription.rawValue,
+                  settings.aiModels[provider.id.rawValue].map({ models.contains($0) }) != true,
+                  let first = models.first else { return }
+            settings.aiModels[provider.id.rawValue] = first
+            model.applyAIService()
+        }
+    }
+
+    private var chatGPTCard: some View {
+        let account = ling.chatGPTActiveAccount
+        return SettingsCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Circle().fill(account?.authorized == true && ling.keyState != .invalid ? Palette.ok : Palette.accent)
+                        .frame(width: 8, height: 8)
+                    Text(account?.authorized == true && ling.keyState != .invalid ? L("ChatGPT 已连接") : L("连接 ChatGPT 订阅"))
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Spacer()
+                    if let account { Text(account.label).font(.system(size: 12)).foregroundStyle(Palette.tertiary).lineLimit(1) }
+                }
+                if let notice = ling.chatGPTNotice {
+                    Text(notice).font(.system(size: 12)).foregroundStyle(Palette.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if ling.chatGPTAccounts.count > 1 {
+                    Menu {
+                        ForEach(ling.chatGPTAccounts) { saved in
+                            Button {
+                                ling.selectChatGPTAccount(saved.subject)
+                                model.applyAIService()
+                            } label: {
+                                if saved.subject == ling.chatGPTActiveAccountID {
+                                    Label(saved.label, systemImage: "checkmark")
+                                } else {
+                                    Text(saved.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(L("切换 ChatGPT 账户"))
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                        }
+                        .font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                }
+                HStack(spacing: 8) {
+                    if ling.chatGPTLoginInProgress {
+                        SoftButton(L("正在登录…"), dark: true) {}.disabled(true)
+                    } else if ling.chatGPTNeedsConsent, let account {
+                        SoftButton(L("授权使用订阅额度"), dark: true) {
+                            Task { await ling.signInChatGPT(accountID: account.subject, requestConsent: true) }
+                        }
+                    } else if let account, account.accessToken == nil || ling.keyState == .invalid {
+                        SoftButton(L("重新连接 ChatGPT"), dark: true) {
+                            Task { await ling.signInChatGPT(accountID: account.subject) }
+                        }
+                        SoftButton(L("添加另一个账户")) {
+                            Task { await ling.signInChatGPT() }
+                        }
+                    } else {
+                        SoftButton(account == nil ? L("继续使用 ChatGPT") : L("添加另一个账户"), dark: true) {
+                            Task { await ling.signInChatGPT() }
+                        }
+                        if let account {
+                            SoftButton(L("退出登录")) { Task { await ling.signOutChatGPT(account.subject) } }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
     }
 
     private var servicePage: some View {
@@ -690,7 +791,10 @@ struct AISettingsView: View {
             usageRow(L("实时纪要"), tag: notesOn ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: notesOn ? .ok : .off,
                      note: notesOn ? L("会中每 45 秒更新") : reason == .noJSON ? L("这个服务不支持 JSON") : reason == .noModel ? L("换一个模型后可用") : later)
         }
-        if Recognition.cloudOnly {
+        if provider.id == .chatgptSubscription {
+            usageRow(L("翻译"), tag: textOn ? uses : ling.hasKey ? L("暂不可用") : L("需要登录"), style: textOn ? .ok : .off,
+                     note: textOn ? L("整句发送识别后的文字；不会转发给 Google") : L("登录 ChatGPT 后可用；不可用时不会转发文字"))
+        } else if Recognition.cloudOnly {
             usageRow(L("翻译"), tag: textOn ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: textOn ? .ok : .off,
                      note: textOn ? L("随语音识别一步翻出；不行时换 Google") : later)
         } else if !textOn, model.translationHealth.googleDown {
@@ -760,6 +864,13 @@ struct AISettingsView: View {
                     model.applyAIService()
                 }
             }
+        case .chatgptSubscription:
+            SettingsRow(title: L("翻译模型"), detail: L("来自当前 ChatGPT 账户可用模型"), divider: false) {
+                ModelMenu(value: settings.textModel, recommended: [], catalog: ling.catalog) {
+                    settings.aiModels[provider.id.rawValue] = $0
+                    model.applyAIService()
+                }
+            }
         default:
             SettingsRow(title: L("文字模型"), detail: L("纪要和整句翻译"), divider: provider.hasVoices) {
                 ModelMenu(value: settings.textModel, recommended: provider.textModels, catalog: ling.catalog) {
@@ -779,6 +890,9 @@ struct AISettingsView: View {
     }
 
     private var footnote: String {
+        if provider.id == .chatgptSubscription {
+            return L("翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。")
+        }
         if Recognition.cloudOnly, provider.id != .custom {
             return L("一小时会议约 ¥0.15–1（目前优惠价）。说话的声音分段发给 Ling 识别和翻译；会议录音和文字记录只存在这台 Mac 上。")
         }

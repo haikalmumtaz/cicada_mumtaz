@@ -121,7 +121,7 @@ final class LingClient: ObservableObject {
     }
 
     enum Failure: Error, Equatable {
-        case noKey, invalidKey, rateLimited, hijacked, timeout, http(Int), network, parse
+        case noKey, invalidKey, rateLimited, hijacked, timeout, http(Int), network, parse, chatGPT(String)
     }
 
     static let models = AIProvider.ling.textModels.map(\.id)
@@ -140,6 +140,11 @@ final class LingClient: ObservableObject {
     @Published private(set) var aiCheck = AICheck()
     @Published private(set) var lastVoice: (ok: Bool, at: Date)?
     @Published private(set) var catalog: [String] = []
+    @Published private(set) var chatGPTAccounts: [ChatGPTAccount] = []
+    @Published private(set) var chatGPTActiveAccountID: String?
+    @Published private(set) var chatGPTLoginInProgress = false
+    @Published var chatGPTNotice: String?
+    private let chatGPT = ChatGPTSubscription()
     private var listed: Set<String>?
     var proxyHint: (() async -> AICheck.ProxyHint)?
     var localNetworkProbe: ((URL) async -> Bool)?
@@ -155,12 +160,18 @@ final class LingClient: ObservableObject {
 
     var hideKey = false
 
-    var session: URLSession = .shared
+    var session: URLSession = .shared {
+        didSet { chatGPT.session = session }
+    }
+
+    var chatGPTActiveAccount: ChatGPTAccount? { chatGPT.accounts.first { $0.subject == chatGPTActiveAccountID } }
+    var chatGPTNeedsConsent: Bool { chatGPTActiveAccount != nil && !chatGPTActiveAccount!.scopes.contains("chatgpt.tokens.use.direct") }
 
     var hasKey: Bool { key != nil }
     var key: String? {
         if hideKey { return nil }
         let c = config()
+        if c.provider.id == .chatgptSubscription { return chatGPT.activeAccessToken }
         if c.provider.id == .custom {
             guard let base = c.base else { return nil }
             return AIKey.read(c.provider.id.rawValue) ?? (AIProvider.isNearby(base.absoluteString) ? "" : nil)
@@ -185,9 +196,11 @@ final class LingClient: ObservableObject {
 
     init() {
         keyState = AIKey.read() == nil ? .none : .unchecked
+        syncChatGPTAccounts()
     }
 
     func reconfigure() {
+        syncChatGPTAccounts()
         settingsGeneration += 1
         noTemplateKwargs = []
         recheck?.cancel()
@@ -209,9 +222,52 @@ final class LingClient: ObservableObject {
     private var recheck: Task<Void, Never>?
     private var settingsGeneration = 0
 
+    func syncChatGPTAccounts() {
+        chatGPTAccounts = chatGPT.accounts
+        chatGPTActiveAccountID = chatGPT.activeAccount?.subject
+    }
+
+    func selectChatGPTAccount(_ accountID: String) {
+        do {
+            try chatGPT.select(accountID)
+            chatGPTNotice = nil
+            reconfigure()
+        } catch {
+            chatGPTNotice = error.localizedDescription
+        }
+    }
+
+    func signInChatGPT(accountID: String? = nil, requestConsent: Bool = false) async {
+        guard !chatGPTLoginInProgress else { return }
+        chatGPTLoginInProgress = true
+        chatGPTNotice = nil
+        defer { chatGPTLoginInProgress = false }
+        do {
+            try await chatGPT.signIn(accountID: accountID, requestConsent: requestConsent)
+            syncChatGPTAccounts()
+            if chatGPTNeedsConsent { chatGPTNotice = ChatGPTOAuthError.permission.localizedDescription }
+            reconfigure()
+        } catch {
+            syncChatGPTAccounts()
+            chatGPTNotice = error.localizedDescription
+        }
+    }
+
+    func signOutChatGPT(_ accountID: String) async {
+        do {
+            let revoked = try await chatGPT.signOut(accountID)
+            chatGPTNotice = revoked ? nil : L("本机已退出；OpenAI 未确认撤销在线授权，请到 ChatGPT 使用量设置检查")
+        } catch {
+            chatGPTNotice = error.localizedDescription
+        }
+        syncChatGPTAccounts()
+        reconfigure()
+    }
+
     // MARK: Key
 
     func setKey(_ raw: String) async {
+        guard provider.id != .chatgptSubscription else { return }
         let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
         if hideKey { debugLog("ai key: not saved while hidden (debug)"); keyState = .invalid; return }
@@ -232,6 +288,10 @@ final class LingClient: ObservableObject {
     }
 
     func removeKey() {
+        if provider.id == .chatgptSubscription, let id = chatGPTActiveAccountID {
+            Task { await signOutChatGPT(id) }
+            return
+        }
         AIKey.remove(provider.id.rawValue)
         catalog = []
         listed = nil
@@ -280,6 +340,19 @@ final class LingClient: ObservableObject {
                 r.balance = AICheck.balance(key: info, credits: credits)
             case .openai:
                 _ = try await get("models", key: key)
+                r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
+            case .chatgptSubscription:
+                let token: String
+                do { token = try await chatGPT.accessToken() }
+                catch let error as ChatGPTOAuthError {
+                    chatGPTNotice = error.localizedDescription
+                    switch error {
+                    case .reauthorize: throw Failure.invalidKey
+                    case .network: throw Failure.network
+                    default: throw Failure.chatGPT(error.localizedDescription)
+                    }
+                }
+                _ = try await get("models", key: token)
                 r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
             case .zenmux:
                 var body: [String: Any] = ["model": c.textModel, "messages": [["role": "user", "content": "hi"]]]
@@ -489,9 +562,23 @@ final class LingClient: ObservableObject {
 
     func fetchCatalog() async {
         let c = config()
-        guard let key, c.provider.id != .ling, let data = try? await getData("models", base: c.base, key: key) else { return }
-        catalog = AIConfig.textModels(fromCatalog: data, recommended: c.provider.textModels.map(\.id))
-        listed = AICheck.listedModels(data)
+        guard c.provider.id != .ling else { return }
+        let token: String
+        if c.provider.id == .chatgptSubscription {
+            guard let refreshed = try? await chatGPT.accessToken() else { return }
+            token = refreshed
+        } else {
+            guard let key else { return }
+            token = key
+        }
+        guard let data = try? await getData("models", base: c.base, key: token) else { return }
+        if c.provider.id == .chatgptSubscription {
+            catalog = ChatGPTSubscription.models(fromCatalog: data)
+            listed = Set(catalog)
+        } else {
+            catalog = AIConfig.textModels(fromCatalog: data, recommended: c.provider.textModels.map(\.id))
+            listed = AICheck.listedModels(data)
+        }
         debugLog("ai \(c.provider.id.rawValue): \(catalog.count) models")
     }
 
@@ -504,10 +591,20 @@ final class LingClient: ObservableObject {
         let notesSide = priority == .notes && all.notesApart
         if notesSide && all.notesBadAddress { throw Failure.noKey }
         let c = notesSide ? all.forNotes : all
-        guard let key = notesSide ? notesKey : key else { throw Failure.noKey }
+        guard let configuredKey = notesSide ? notesKey : key else { throw Failure.noKey }
         let refused = notesSide ? aiCheck.notes?.reason == .invalidKey || (!notesHasOwnKey && keyState == .invalid)
             : keyState == .invalid
         guard !refused else { throw Failure.invalidKey }
+        let key: String
+        if c.provider.id == .chatgptSubscription {
+            do { key = try await chatGPT.accessToken() }
+            catch let error as ChatGPTOAuthError {
+                chatGPTNotice = error.localizedDescription
+                throw error == .reauthorize ? Failure.invalidKey : Failure.chatGPT(error.localizedDescription)
+            }
+        } else {
+            key = configuredKey
+        }
         if let simulate {
             if simulate == .rateLimited { rateLimitedAt = Date() }
             throw simulate
@@ -517,19 +614,25 @@ final class LingClient: ObservableObject {
         let generation = settingsGeneration
         let call = CallLabel(provider: c.provider.id.rawValue, model: model ?? c.textModel,
                              role: role ?? (priority == .notes ? "notes" : "translate"))
-        var body: [String: Any] = [
-            "model": call.model,
-            "messages": [
-                ["role": "system", "content": content],
-                ["role": "user", "content": audio.map { wav -> Any in
-                    [["type": "audio_url", "audio_url": ["url": "data:audio/wav;base64," + wav.base64EncodedString()]],
-                     ["type": "text", "text": instruction]]
-                } ?? instruction],
-            ],
-            "stream": false,
-        ]
-        c.shape(&body, maxTokens: maxTokens, templateKwargs: !noTemplateKwargs.contains(host))
-        if json { body["response_format"] = ["type": "json_object"] }
+        var body: [String: Any]
+        if c.provider.id == .chatgptSubscription {
+            guard audio == nil, !call.model.isEmpty else { throw Failure.chatGPT("no_model_selected") }
+            body = Self.responsesRequestBody(model: call.model, instructions: content, input: instruction)
+        } else {
+            body = [
+                "model": call.model,
+                "messages": [
+                    ["role": "system", "content": content],
+                    ["role": "user", "content": audio.map { wav -> Any in
+                        [["type": "audio_url", "audio_url": ["url": "data:audio/wav;base64," + wav.base64EncodedString()]],
+                         ["type": "text", "text": instruction]]
+                    } ?? instruction],
+                ],
+                "stream": false,
+            ]
+            c.shape(&body, maxTokens: maxTokens, templateKwargs: !noTemplateKwargs.contains(host))
+            if json { body["response_format"] = ["type": "json_object"] }
+        }
         let waits = Self.retryWaits(priority, audio: audio != nil, patient: patient)
         var ticket: Int?
         for attempt in 1...(waits.count + 1) {
@@ -540,29 +643,43 @@ final class LingClient: ObservableObject {
             onQueued?(queued)
             let started = Date()
             do {
-                let root: [String: Any]
-                do {
-                    root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
-                } catch Failure.http(400) where body["response_format"] != nil {
-                    debugLog("ling: \(priority) JSON mode refused (400), asking again without it")
-                    body["response_format"] = nil
-                    root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
-                }
-                guard let choice = (root["choices"] as? [[String: Any]])?.first,
-                      let message = choice["message"] as? [String: Any],
-                      let text = message["content"] as? String else { throw Failure.parse }
-                let finish = choice["finish_reason"] as? String
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if (finish == nil && c.provider.id == .ling) || Self.hijackPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
-                    debugLog("ling: \(priority) search-style reply dropped (finish=\(finish ?? "nil"))")
-                    throw Failure.hijacked
+                let trimmed: String
+                var promptTokens = 0
+                var completionTokens = 0
+                if c.provider.id == .chatgptSubscription {
+                    do {
+                        trimmed = try await postResponses(body, key: key, timeout: timeout)
+                    } catch let failure as Failure {
+                        if case .chatGPT(let code) = failure { chatGPTNotice = Self.chatGPTMessage(code) }
+                        throw failure
+                    }
+                } else {
+                    let root: [String: Any]
+                    do {
+                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
+                    } catch Failure.http(400) where body["response_format"] != nil {
+                        debugLog("ling: \(priority) JSON mode refused (400), asking again without it")
+                        body["response_format"] = nil
+                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
+                    }
+                    guard let choice = (root["choices"] as? [[String: Any]])?.first,
+                          let message = choice["message"] as? [String: Any],
+                          let text = message["content"] as? String else { throw Failure.parse }
+                    let finish = choice["finish_reason"] as? String
+                    trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if (finish == nil && c.provider.id == .ling) || Self.hijackPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
+                        debugLog("ling: \(priority) search-style reply dropped (finish=\(finish ?? "nil"))")
+                        throw Failure.hijacked
+                    }
+                    let usage = root["usage"] as? [String: Any]
+                    promptTokens = usage?["prompt_tokens"] as? Int ?? 0
+                    completionTokens = usage?["completion_tokens"] as? Int ?? 0
                 }
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                let usage = root["usage"] as? [String: Any]
-                debugLog("ling: \(priority) ok \(ms) ms tokens=\(usage?["prompt_tokens"] ?? "?")/\(usage?["completion_tokens"] ?? "?")\(finish == "length" ? " cut at max_tokens" : "")")
-                report(call, priority, at: started, queued: queued, outcome: "ok",
-                       tokens: (usage?["prompt_tokens"] as? Int ?? 0, usage?["completion_tokens"] as? Int ?? 0))
+                debugLog("ling: \(priority) ok \(ms) ms tokens=\(promptTokens)/\(completionTokens)")
+                report(call, priority, at: started, queued: queued, outcome: "ok", tokens: (promptTokens, completionTokens))
                 if rateLimitedAt != nil { rateLimitedAt = nil }
+                chatGPTNotice = nil
                 observe(nil, seconds: Double(ms) / 1000, audio: audio != nil, notes: notesSide, generation: generation)
                 return trimmed
             } catch let failure as Failure {
@@ -620,7 +737,21 @@ final class LingClient: ObservableObject {
     static func name(_ failure: Failure) -> String {
         switch failure {
         case .http(let code): "http\(code)"
+        case .chatGPT(let code): code
         default: "\(failure)"
+        }
+    }
+
+    private static func chatGPTMessage(_ code: String) -> String {
+        switch code {
+        case "subscription_sharing_usage_limit_exceeded": L("ChatGPT 订阅额度暂时用完，请查看 ChatGPT 使用量")
+        case "subscription_sharing_user_not_eligible": L("这个 ChatGPT 账户或工作区暂时不能使用订阅额度")
+        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": L("ChatGPT 订阅服务暂时不可用，请稍后重试")
+        case "subscription_sharing_unsupported_capability": L("ChatGPT 订阅暂不支持此请求")
+        case "subscription_sharing_route_not_supported": L("ChatGPT 订阅暂不支持此 API 路径")
+        case "subscription_sharing_invalid_user": L("ChatGPT 账户授权失效，请重新登录")
+        case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context": L("ChatGPT 账户尚未授权 Cicada 使用订阅额度")
+        default: L("ChatGPT：\(code)")
         }
     }
 
@@ -787,6 +918,79 @@ final class LingClient: ObservableObject {
 
     // MARK: Transport
 
+    static func responsesRequestBody(model: String, instructions: String, input: String) -> [String: Any] {
+        ["model": model, "instructions": instructions,
+         "input": [["role": "user", "content": input]], "store": false, "stream": true]
+    }
+
+    private func postResponses(_ body: [String: Any], key: String, timeout: TimeInterval) async throws -> String {
+        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await chatGPT.session.bytes(for: request)
+        } catch let error as URLError where error.code == .timedOut {
+            throw Failure.timeout
+        } catch {
+            throw Failure.network
+        }
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard status == 200 else {
+            if status == 401 {
+                keyState = .invalid
+                throw Failure.invalidKey
+            }
+            var responseBody = Data()
+            for try await byte in bytes {
+                responseBody.append(byte)
+                if responseBody.count >= 65_536 { break }
+            }
+            let code = Self.responseErrorCode(responseBody)
+            if status == 429 {
+                lastRetryAfter = Self.retryAfterSeconds(http?.value(forHTTPHeaderField: "Retry-After"))
+                chatGPTNotice = code.map(Self.chatGPTMessage) ?? L("ChatGPT 订阅请求受限，请稍后重试")
+                throw Failure.rateLimited
+            }
+            let failureCode = code ?? "http\(status)"
+            chatGPTNotice = Self.chatGPTMessage(failureCode)
+            throw Failure.chatGPT(failureCode)
+        }
+        var parser = ChatGPTStreamParser()
+        do {
+            for try await line in bytes.lines { try parser.consume(line) }
+            return try parser.finish()
+        } catch let error as ChatGPTStreamParser.ParseError {
+            switch error {
+            case .failed(let code):
+                if code == "subscription_sharing_usage_limit_exceeded" {
+                    chatGPTNotice = Self.chatGPTMessage(code)
+                    throw Failure.rateLimited
+                }
+                chatGPTNotice = Self.chatGPTMessage(code)
+                throw Failure.chatGPT(code)
+            case .incomplete(let code):
+                chatGPTNotice = Self.chatGPTMessage(code)
+                throw Failure.chatGPT(code)
+            case .notCompleted, .empty, .malformed:
+                throw Failure.parse
+            }
+        }
+    }
+
+    private static func responseErrorCode(_ data: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let error = root["error"] as? [String: Any] { return error["code"] as? String }
+        if let error = root["error"] as? String { return error }
+        return nil
+    }
+
     private func postChat(_ body: [String: Any], base: URL? = nil, key: String, timeout: TimeInterval,
                           notes: Bool = false) async throws -> [String: Any] {
         do {
@@ -837,7 +1041,8 @@ final class LingClient: ObservableObject {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            let networkSession = config().provider.id == .chatgptSubscription ? chatGPT.session : session
+            (data, response) = try await networkSession.data(for: req)
         } catch let e as URLError where e.code == .timedOut {
             throw Failure.timeout
         } catch {
@@ -848,6 +1053,13 @@ final class LingClient: ObservableObject {
         switch code {
         case 200: return data
         case 401, 403:
+            if config().provider.id == .chatgptSubscription {
+                if code == 401 {
+                    keyState = .invalid
+                    throw Failure.invalidKey
+                }
+                throw Failure.chatGPT(Self.responseErrorCode(data) ?? "http\(code)")
+            }
             if !notes, keyState != .invalid { keyState = .invalid }
             throw Failure.invalidKey
         case 429:

@@ -2,7 +2,7 @@ import Foundation
 
 struct AIProvider: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Identifiable {
-        case ling, openrouter, zenmux, openai, custom
+        case ling, openrouter, zenmux, openai, chatgptSubscription, custom
         var id: String { rawValue }
     }
 
@@ -60,11 +60,16 @@ struct AIProvider: Identifiable, Equatable {
         textModels: [Model(id: "gpt-5.4-nano", note: L("够用、更省"))],
         voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
+    static let chatgptSubscription = AIProvider(
+        id: .chatgptSubscription, name: L("ChatGPT 订阅"), base: URL(string: "https://api.openai.com/v1/"),
+        site: URL(string: "https://chatgpt.com/settings/usage"),
+        textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
+
     static let custom = AIProvider(
         id: .custom, name: L("自定义服务"), base: nil, site: nil,
         textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
-    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .custom]
+    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .chatgptSubscription, .custom]
 
     static func named(_ raw: String) -> AIProvider { all.first { $0.id.rawValue == raw } ?? .ling }
 
@@ -155,6 +160,8 @@ struct AIConfig: Equatable {
         case .openai:
             body["max_completion_tokens"] = maxTokens
             body["reasoning_effort"] = "none"
+        case .chatgptSubscription:
+            break
         case .custom:
             body["max_tokens"] = maxTokens
             body["temperature"] = 0.2

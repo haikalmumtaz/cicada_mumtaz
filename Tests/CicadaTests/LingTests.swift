@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import Cicada
@@ -50,6 +51,7 @@ final class LingStub: URLProtocol, @unchecked Sendable {
     init() {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("cicada-key-\(UUID().uuidString)")
         AIKey.folderOverride = folder
+        ChatGPTCredentialStore.folderOverride = folder
     }
 
     private func client() -> LingClient {
@@ -66,6 +68,19 @@ final class LingStub: URLProtocol, @unchecked Sendable {
     private func customClient() -> LingClient {
         let ling = client()
         ling.config = { AIConfig(provider: .custom, base: URL(string: "http://localhost:9/v1/"), textModel: "m") }
+        return ling
+    }
+
+    private func chatGPTClient() throws -> LingClient {
+        let account = ChatGPTAccount(clientID: "test-client", subject: "test-subject", email: "test@example.com",
+                                     name: nil, idToken: nil, accessToken: "test-access-token",
+                                     refreshToken: "test-refresh-token", expiresAt: Date().addingTimeInterval(3600),
+                                     scopes: ["chatgpt.tokens.use.direct"])
+        let state = ChatGPTCredentialState(hostID: "urn:uuid:test-host", accounts: [account],
+                                           activeClientID: account.clientID, activeSubject: account.subject)
+        try ChatGPTCredentialStore.save(state)
+        let ling = LingClient()
+        ling.config = { AIConfig(provider: .chatgptSubscription, base: AIProvider.chatgptSubscription.base, textModel: "gpt-test") }
         return ling
     }
 
@@ -354,5 +369,212 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         for (a, b) in zip(times, times.dropFirst()) {
             #expect(b.timeIntervalSince(a) >= 0.55)
         }
+    }
+
+    @Test func oauthTransactionUsesS256AndFreshStateAndNonce() throws {
+        let transaction = try OAuthTransaction.make()
+        let digest = SHA256.hash(data: Data(transaction.verifier.utf8))
+        let expected = Data(digest).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        #expect(transaction.verifier.count == 43)
+        #expect(transaction.challenge == expected)
+        #expect(transaction.state.count == 43 && transaction.nonce.count == 43)
+        #expect(transaction.state != transaction.nonce)
+    }
+
+    @Test func authorizationRequestsDirectSubscriptionPermissionAndPKCE() throws {
+        let transaction = try OAuthTransaction.make()
+        let redirect = URL(string: "http://127.0.0.1:54321/auth/callback")!
+        let url = ChatGPTSubscription.authorizationURL(clientID: "dynamic_agent_client", isNew: true,
+                                                       hostID: "urn:uuid:stable-host", redirect: redirect,
+                                                       transaction: transaction, account: nil, requestConsent: true)
+        let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let values = Dictionary(uniqueKeysWithValues: query.compactMap { item in item.value.map { (item.name, $0) } })
+        let scopes = Set((values["scope"] ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
+        #expect(values["client_id"] == "dynamic_agent_client")
+        #expect(values["ext_agent_host_id"] == "urn:uuid:stable-host")
+        #expect(values["redirect_uri"] == redirect.absoluteString)
+        #expect(values["code_challenge_method"] == "S256" && values["code_challenge"] == transaction.challenge)
+        #expect(values["state"] == transaction.state && values["nonce"] == transaction.nonce)
+        #expect(values["prompt"] == "consent")
+        #expect(values["resource"] == ChatGPTSubscription.resource)
+        #expect(scopes.contains("chatgpt.tokens.use.direct") && scopes.contains("offline_access") && scopes.contains("resource.invoke"))
+    }
+
+    @Test func callbackRejectsWrongStateAndRedirect() throws {
+        let redirect = URL(string: "http://127.0.0.1:54321/auth/callback")!
+        let callback = URL(string: "http://127.0.0.1:54321/auth/callback?code=auth-code&client_id=issued-client&state=expected")!
+        let values = try ChatGPTSubscription.callbackParameters(callback, expectedRedirect: redirect,
+                                                                expectedState: "expected", expectedClientID: nil)
+        #expect(values["code"] == "auth-code" && values["client_id"] == "issued-client")
+        let wrongState = URL(string: "http://127.0.0.1:54321/auth/callback?code=auth-code&client_id=issued-client&state=other")!
+        #expect(throws: ChatGPTOAuthError.callback) {
+            try ChatGPTSubscription.callbackParameters(wrongState, expectedRedirect: redirect,
+                                                       expectedState: "expected", expectedClientID: nil)
+        }
+        let wrongPort = URL(string: "http://127.0.0.1:54322/auth/callback?code=auth-code&client_id=issued-client&state=expected")!
+        #expect(throws: ChatGPTOAuthError.callback) {
+            try ChatGPTSubscription.callbackParameters(wrongPort, expectedRedirect: redirect,
+                                                       expectedState: "expected", expectedClientID: nil)
+        }
+    }
+
+    @Test func credentialStoreWritesPrivateFileAndDoesNotUseDefaults() throws {
+        let secret = "refresh-\(UUID().uuidString)"
+        let account = ChatGPTAccount(clientID: "client", subject: "subject", email: nil, name: nil,
+                                     idToken: nil, accessToken: "access-\(secret)", refreshToken: secret,
+                                     expiresAt: Date().addingTimeInterval(3600),
+                                     scopes: ["chatgpt.tokens.use.direct"])
+        let state = ChatGPTCredentialState(hostID: "urn:uuid:host", accounts: [account], activeClientID: account.clientID)
+        try ChatGPTCredentialStore.save(state)
+        let file = folder.appendingPathComponent("chatgpt-subscription.json")
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int == 0o700)
+        let defaults = UserDefaults.standard.dictionaryRepresentation().values.map { String(describing: $0) }
+        #expect(!defaults.contains(where: { $0.contains(secret) }))
+        #expect(try ChatGPTCredentialStore.load().accounts.first?.refreshToken == secret)
+    }
+
+    @Test func accountRequiresDirectSubscriptionScope() {
+        let base = ChatGPTAccount(clientID: "client", subject: "subject", email: nil, name: nil,
+                                  idToken: nil, accessToken: "access", refreshToken: "refresh",
+                                  expiresAt: Date().addingTimeInterval(3600), scopes: ["openid"])
+        #expect(!base.authorized)
+        var authorized = base
+        authorized.scopes.append("chatgpt.tokens.use.direct")
+        #expect(authorized.authorized)
+    }
+
+    @Test func refreshRotatesTokensAndPersistsTheNewPair() async throws {
+        let account = ChatGPTAccount(clientID: "refresh-client", subject: "subject", email: nil, name: nil,
+                                     idToken: nil, accessToken: "old-access", refreshToken: "old-refresh",
+                                     expiresAt: Date().addingTimeInterval(-10),
+                                     scopes: ["chatgpt.tokens.use.direct"])
+        let other = ChatGPTAccount(clientID: account.clientID, subject: "other-subject", email: nil, name: nil,
+                                   idToken: nil, accessToken: "other-access", refreshToken: "other-refresh",
+                                   expiresAt: Date().addingTimeInterval(3600), scopes: ["chatgpt.tokens.use.direct"])
+        try ChatGPTCredentialStore.save(ChatGPTCredentialState(hostID: "urn:uuid:host", accounts: [other, account],
+                                                               activeClientID: account.clientID, activeSubject: account.subject))
+        LingStub.reset(200, #"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600,"scope":"openid chatgpt.tokens.use.direct"}"#)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LingStub.self]
+        let subscription = ChatGPTSubscription()
+        subscription.session = URLSession(configuration: configuration)
+        #expect(try await subscription.accessToken() == "new-access")
+        let refreshed = try ChatGPTCredentialStore.load().accounts
+        let active = try #require(refreshed.first { $0.subject == account.subject })
+        let untouched = try #require(refreshed.first { $0.subject == other.subject })
+        #expect(active.refreshToken == "new-refresh" && active.accessToken == "new-access")
+        #expect(untouched.refreshToken == "other-refresh" && untouched.accessToken == "other-access")
+    }
+
+    @Test func invalidGrantClearsTokensAndRequiresLoginAgain() async throws {
+        let account = ChatGPTAccount(clientID: "expired-client", subject: "subject", email: nil, name: nil,
+                                     idToken: nil, accessToken: "old-access", refreshToken: "expired-refresh",
+                                     expiresAt: Date().addingTimeInterval(-10),
+                                     scopes: ["chatgpt.tokens.use.direct"])
+        try ChatGPTCredentialStore.save(ChatGPTCredentialState(hostID: "urn:uuid:host", accounts: [account],
+                                                               activeClientID: account.clientID, activeSubject: account.subject))
+        LingStub.reset(400, #"{"error":"invalid_grant"}"#)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LingStub.self]
+        let subscription = ChatGPTSubscription()
+        subscription.session = URLSession(configuration: configuration)
+        await #expect(throws: ChatGPTOAuthError.reauthorize) { try await subscription.accessToken() }
+        let expired = try #require(ChatGPTCredentialStore.load().accounts.first)
+        #expect(expired.accessToken == nil && expired.refreshToken == nil && expired.expiresAt == nil)
+    }
+
+    @Test func accountsWithTheSameIssuedClientCanBeSelectedIndependently() throws {
+        func account(_ subject: String) -> ChatGPTAccount {
+            ChatGPTAccount(clientID: "same-issued-client", subject: subject, email: nil, name: subject,
+                           idToken: nil, accessToken: "access-\(subject)", refreshToken: "refresh-\(subject)",
+                           expiresAt: Date().addingTimeInterval(3600), scopes: ["chatgpt.tokens.use.direct"])
+        }
+        let first = account("subject-a"), second = account("subject-b")
+        try ChatGPTCredentialStore.save(ChatGPTCredentialState(hostID: "urn:uuid:host", accounts: [first, second],
+                                                               activeClientID: first.clientID, activeSubject: first.subject))
+        let subscription = ChatGPTSubscription()
+        #expect(subscription.accounts.map(\.id) == [first.subject, second.subject])
+        #expect(subscription.activeAccount?.subject == first.subject)
+        try subscription.select(second.subject)
+        #expect(subscription.activeAccount?.subject == second.subject)
+    }
+
+    @Test func signOutKeepsAccountButClearsLocalTokensWhenOnlineRevocationFails() async throws {
+        let account = ChatGPTAccount(clientID: "client", subject: "subject", email: nil, name: nil,
+                                     idToken: "identity", accessToken: "access", refreshToken: "refresh",
+                                     expiresAt: Date().addingTimeInterval(3600),
+                                     scopes: ["chatgpt.tokens.use.direct"])
+        try ChatGPTCredentialStore.save(ChatGPTCredentialState(hostID: "urn:uuid:host", accounts: [account],
+                                                               activeClientID: account.clientID, activeSubject: account.subject))
+        var requestCount = 0
+        LingStub.reset(200, "")
+        LingStub.respond = { _ in
+            requestCount += 1
+            return requestCount == 1
+                ? (200, #"{"revocation_endpoint":"https://auth.openai.com/api/accounts/oauth/revoke"}"#)
+                : (503, "{}")
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LingStub.self]
+        let subscription = ChatGPTSubscription()
+        subscription.session = URLSession(configuration: configuration)
+        let revoked = try await subscription.signOut(account.subject)
+        let stored = try ChatGPTCredentialStore.load()
+        let remaining = try #require(stored.accounts.first)
+        #expect(!revoked && stored.accounts.count == 1)
+        #expect(remaining.idToken == nil && remaining.accessToken == nil && remaining.refreshToken == nil)
+    }
+
+    @Test func responsesPayloadIsStreamingAndNeverStored() throws {
+        let body = LingClient.responsesRequestBody(model: "gpt-test", instructions: "Translate this subtitle.", input: "Translate.")
+        #expect(body["model"] as? String == "gpt-test")
+        #expect(body["instructions"] as? String == "Translate this subtitle.")
+        #expect(body["store"] as? Bool == false && body["stream"] as? Bool == true)
+        let input = try #require(body["input"] as? [[String: Any]])
+        #expect(input.count == 1 && input[0]["role"] as? String == "user")
+        #expect(input[0]["content"] as? String == "Translate.")
+        #expect(body["messages"] == nil && body["max_output_tokens"] == nil && body["temperature"] == nil)
+    }
+
+    @Test func responseStreamParserWaitsForCompletedEvent() throws {
+        var parser = ChatGPTStreamParser()
+        try parser.consume("event: response.output_text.delta")
+        try parser.consume("data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello \"}")
+        try parser.consume("")
+        try parser.consume("event: response.output_text.delta")
+        try parser.consume("data: {\"type\":\"response.output_text.delta\",\"delta\":\"world.\"}")
+        try parser.consume("")
+        try parser.consume("event: response.completed")
+        try parser.consume("data: {\"type\":\"response.completed\",\"response\":{\"output\":[]}}")
+        try parser.consume("")
+        #expect(try parser.finish() == "Hello world.")
+
+        var incomplete = ChatGPTStreamParser()
+        try incomplete.consume("event: response.output_text.delta")
+        try incomplete.consume("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}")
+        try incomplete.consume("")
+        #expect(throws: ChatGPTStreamParser.ParseError.notCompleted) { try incomplete.finish() }
+    }
+
+    @Test func responseStreamFailureSurfacesServerCode() {
+        var parser = ChatGPTStreamParser()
+        #expect(throws: ChatGPTStreamParser.ParseError.failed("subscription_sharing_usage_limit_exceeded")) {
+            try parser.consume("event: response.failed")
+            try parser.consume("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}")
+            try parser.consume("")
+        }
+    }
+
+    @Test func chatGPTQuotaFailureDoesNotSendTextToGoogle() async throws {
+        let ling = try chatGPTClient()
+        ling.simulate = .rateLimited
+        let translator = TranslationService(ling: ling)
+        var googleCalls = 0
+        translator.googleTranslate = { _, _, _ in googleCalls += 1; return "This must not be used." }
+        translator.appleTranslate = { _, _, _ in nil }
+        _ = await translator.translate("Halo.", source: "id", target: "en-US", kind: .sentence)
+        #expect(googleCalls == 0)
     }
 }

@@ -91,6 +91,10 @@ final class TranslationService {
     var fixContext: ((_ text: String) -> FixContext?)?
     var onFixes: ((_ text: String, _ edits: [Correction.Edit]) -> Void)?
     private var google = GoogleHealth()
+    var googleTranslate: (String, String, String) async throws -> String = { text, source, target in
+        try await GoogleTranslator.translate(text, source: source, target: target)
+    }
+    var appleTranslate: ((String, String, String) async -> String?)?
     private(set) var health = TranslationHealth() {
         didSet { if health != oldValue { onHealth?(health) } }
     }
@@ -143,6 +147,7 @@ final class TranslationService {
     func translate(_ text: String, source: String, target: String, kind: Kind, trace: TranslateTrace? = nil) async -> String? {
         if source == target { return text }
         if kind == .draft, googleOff { return nil }
+        if kind == .draft, ling.provider.id == .chatgptSubscription { return nil }
         if kind == .draft, let onDraft {
             let started = Date()
             let out = await chain(text, source: source, target: target, kind: kind, trace: trace)
@@ -155,46 +160,52 @@ final class TranslationService {
     }
 
     private func chain(_ text: String, source: String, target: String, kind: Kind, trace: TranslateTrace?) async -> String? {
+        let selectedProvider = ling.provider.id
         if kind == .sentence, failNext > 0 {
             failNext -= 1
-            trace?.attempts.append(.init(provider: ling.provider.id.rawValue, seconds: 0, failure: "simulated"))
+            trace?.attempts.append(.init(provider: selectedProvider.rawValue, seconds: 0, failure: "simulated"))
             return nil
         }
         if kind != .draft, ling.usable, lingWorthTrying() {
             let started = Date()
             let (out, failure) = await viaLing(text, source: source, target: target, kind: kind, trace: trace)
-            trace?.attempts.append(.init(provider: ling.provider.id.rawValue, seconds: Date().timeIntervalSince(started),
+            trace?.attempts.append(.init(provider: selectedProvider.rawValue, seconds: Date().timeIntervalSince(started),
                                          failure: out == nil ? failure : nil))
             if let out {
-                debugLog("translate via=\(ling.provider.id.rawValue) kind=\(kind)")
+                debugLog("translate via=\(selectedProvider.rawValue) kind=\(kind)")
                 return out
             }
         }
-        if googleOff {
-        } else if google.open() {
-            let started = Date()
-            do {
-                if simulateGoogleDown { throw URLError(.cannotConnectToHost) }
-                let out = try await GoogleTranslator.translate(text, source: source, target: target)
-                trace?.attempts.append(.init(provider: "google", seconds: Date().timeIntervalSince(started), failure: nil))
-                if kind != .draft { debugLog("translate via=google kind=\(kind)") }
-                googleAnswered()
-                return out
-            } catch {
-                debugLog("translate google failed: \(error)")
-                var reason = "error"
-                if case TranslateFailure.badResponse(let code) = error { reason = code == 429 ? "rateLimited" : "http\(code)" }
-                if (error as? URLError)?.code == .timedOut { reason = "timeout" } else if error is URLError { reason = "network" }
-                trace?.attempts.append(.init(provider: "google", seconds: Date().timeIntervalSince(started), failure: reason))
-                if case TranslateFailure.badResponse(429) = error { google.rateLimited() }
-                if let e = error as? URLError, e.code != .cancelled { googleUnreachable() }
+        if selectedProvider != .chatgptSubscription {
+            if googleOff {
+            } else if google.open() {
+                let started = Date()
+                do {
+                    if simulateGoogleDown { throw URLError(.cannotConnectToHost) }
+                    let out = try await googleTranslate(text, source, target)
+                    trace?.attempts.append(.init(provider: "google", seconds: Date().timeIntervalSince(started), failure: nil))
+                    if kind != .draft { debugLog("translate via=google kind=\(kind)") }
+                    googleAnswered()
+                    return out
+                } catch {
+                    debugLog("translate google failed: \(error)")
+                    var reason = "error"
+                    if case TranslateFailure.badResponse(let code) = error { reason = code == 429 ? "rateLimited" : "http\(code)" }
+                    if (error as? URLError)?.code == .timedOut { reason = "timeout" } else if error is URLError { reason = "network" }
+                    trace?.attempts.append(.init(provider: "google", seconds: Date().timeIntervalSince(started), failure: reason))
+                    if case TranslateFailure.badResponse(429) = error { google.rateLimited() }
+                    if let e = error as? URLError, e.code != .cancelled { googleUnreachable() }
+                }
+            } else {
+                trace?.attempts.append(.init(provider: "google", seconds: 0, failure: google.down ? "down" : "rateLimited"))
             }
-        } else {
-            trace?.attempts.append(.init(provider: "google", seconds: 0, failure: google.down ? "down" : "rateLimited"))
         }
         if kind == .draft { return nil }
         let started = Date()
-        if let out = await viaApple(text, source: source, target: target) {
+        let apple: String?
+        if let appleTranslate { apple = await appleTranslate(text, source, target) }
+        else { apple = await viaApple(text, source: source, target: target) }
+        if let out = apple {
             trace?.attempts.append(.init(provider: "apple", seconds: Date().timeIntervalSince(started), failure: nil))
             debugLog("translate via=apple kind=\(kind)")
             return out

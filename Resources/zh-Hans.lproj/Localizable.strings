@@ -1563,3 +1563,43 @@
 /* iOS: playback */
 "播放进度" = "播放进度";
 "本场 %lld / %lld" = "本场 %lld / %lld";
+
+/* ChatGPT subscription provider */
+"ChatGPT 账户" = "ChatGPT 账户";
+"登录已取消" = "登录已取消";
+"无法验证 ChatGPT 登录回调" = "无法验证 ChatGPT 登录回调";
+"ChatGPT 登录超时，请重试" = "ChatGPT 登录超时，请重试";
+"这个 ChatGPT 账户尚未授权 Cicada 使用订阅额度" = "这个 ChatGPT 账户尚未授权 Cicada 使用订阅额度";
+"ChatGPT 登录已过期，请重新登录" = "ChatGPT 登录已过期，请重新登录";
+"无法安全保存 ChatGPT 登录信息" = "无法安全保存 ChatGPT 登录信息";
+"暂时无法连接 ChatGPT 登录服务" = "暂时无法连接 ChatGPT 登录服务";
+"ChatGPT 请求失败（HTTP %lld）：%@" = "ChatGPT 请求失败（HTTP %1$lld）：%2$@";
+"ChatGPT 请求失败（HTTP %lld）" = "ChatGPT 请求失败（HTTP %lld）";
+"ChatGPT 返回了无法识别的登录结果" = "ChatGPT 返回了无法识别的登录结果";
+"无法验证 ChatGPT 账户身份" = "无法验证 ChatGPT 账户身份";
+"登录的 ChatGPT 账户和所选账户不一致" = "登录的 ChatGPT 账户和所选账户不一致";
+"ChatGPT：%@" = "ChatGPT：%@";
+"本机已退出；OpenAI 未确认撤销在线授权，请到 ChatGPT 使用量设置检查" = "本机已退出；OpenAI 未确认撤销在线授权，请到 ChatGPT 使用量设置检查";
+"ChatGPT 订阅额度暂时用完，请查看 ChatGPT 使用量" = "ChatGPT 订阅额度暂时用完，请查看 ChatGPT 使用量";
+"这个 ChatGPT 账户或工作区暂时不能使用订阅额度" = "这个 ChatGPT 账户或工作区暂时不能使用订阅额度";
+"ChatGPT 订阅服务暂时不可用，请稍后重试" = "ChatGPT 订阅服务暂时不可用，请稍后重试";
+"ChatGPT 订阅暂不支持此请求" = "ChatGPT 订阅暂不支持此请求";
+"ChatGPT 订阅暂不支持此 API 路径" = "ChatGPT 订阅暂不支持此 API 路径";
+"ChatGPT 账户授权失效，请重新登录" = "ChatGPT 账户授权失效，请重新登录";
+"ChatGPT 订阅请求受限，请稍后重试" = "ChatGPT 订阅请求受限，请稍后重试";
+"ChatGPT 已连接" = "ChatGPT 已连接";
+"连接 ChatGPT 订阅" = "连接 ChatGPT 订阅";
+"切换 ChatGPT 账户" = "切换 ChatGPT 账户";
+"正在登录…" = "正在登录…";
+"授权使用订阅额度" = "授权使用订阅额度";
+"重新连接 ChatGPT" = "重新连接 ChatGPT";
+"继续使用 ChatGPT" = "继续使用 ChatGPT";
+"添加另一个账户" = "添加另一个账户";
+"退出登录" = "退出登录";
+"需要登录" = "需要登录";
+"整句发送识别后的文字；不会转发给 Google" = "整句发送识别后的文字；不会转发给 Google";
+"登录 ChatGPT 后可用；不可用时不会转发文字" = "登录 ChatGPT 后可用；不可用时不会转发文字";
+"翻译模型" = "翻译模型";
+"来自当前 ChatGPT 账户可用模型" = "来自当前 ChatGPT 账户可用模型";
+"翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。" = "翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。";
+"ChatGPT 订阅" = "ChatGPT 订阅";

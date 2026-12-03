@@ -131,6 +131,8 @@ final class AppSettings: ObservableObject {
         switch p.id {
         case .ling:
             return AIConfig(provider: p, base: p.base, textModel: aiModel, voiceModel: p.voiceModels.first?.id, voiceBase: p.base)
+        case .chatgptSubscription:
+            return AIConfig(provider: p, base: p.base, textModel: aiModels[p.id.rawValue] ?? "")
         case .custom:
             let base = AIProvider.customBase(aiCustomBase)
             let voice = (aiVoiceModels["custom"] ?? "").trimmingCharacters(in: .whitespaces)
