@@ -143,8 +143,23 @@ struct AISettingsView: View {
             Text(footnote).font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .onAppear { syncDrafts() }
-        .onChange(of: settings.aiProvider) { _, _ in syncDrafts(); editing = false; draft = ""; keyHint = nil }
+        .onAppear {
+            syncDrafts()
+            selectOmlxModel(from: ling.catalog)
+        }
+        .onChange(of: settings.aiProvider) { _, _ in
+            syncDrafts(); editing = false; draft = ""; keyHint = nil
+            selectOmlxModel(from: ling.catalog)
+        }
+        .onChange(of: ling.catalog) { _, models in selectOmlxModel(from: models) }
+    }
+
+    private func selectOmlxModel(from models: [String]) {
+        guard provider.id == .omlx,
+              settings.aiModels[provider.id.rawValue].map({ models.contains($0) }) != true,
+              let first = models.first else { return }
+        settings.aiModels[provider.id.rawValue] = first
+        model.applyAIService()
     }
 
     // MARK: Own service
@@ -609,10 +624,12 @@ struct AISettingsView: View {
                     .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Palette.warnPale))
                 }
             } else {
-                if ling.key == nil, provider.id != .custom {
-                    Text(provider.id == .opencodeGo
-                         ? L("先订阅 OpenCode Go，再粘贴个人 API key。")
-                         : L("在 \(name) 创建 key，复制后粘贴到这里。"))
+                if ling.key == nil || (provider.id == .omlx && ling.key?.isEmpty == true) {
+                    Text(provider.id == .omlx
+                         ? L("需要 Apple 芯片和 macOS 15+；先启动 oMLX 并加载模型。默认 key 可留空，若开启 API key 验证再填写。")
+                         : provider.id == .opencodeGo
+                            ? L("先订阅 OpenCode Go，再粘贴个人 API key。")
+                            : L("在 \(name) 创建 key，复制后粘贴到这里。"))
                         .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
                 HStack(spacing: 8) {
@@ -640,7 +657,7 @@ struct AISettingsView: View {
                         }
                     }
                 }
-                if let site = provider.site, ling.key == nil {
+                if let site = provider.site, ling.key == nil || (provider.id == .omlx && ling.key?.isEmpty == true) {
                     Button(L("打开 \(name) ↗")) { NSWorkspace.shared.open(site) }
                         .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
@@ -675,6 +692,7 @@ struct AISettingsView: View {
         switch provider.id {
         case .openrouter: "sk-or-…"
         case .opencodeGo: L("粘贴 OpenCode Go API key")
+        case .omlx: L("API key（可选；仅当 oMLX 要求时填写）")
         case .custom: AIProvider.isNearby(baseDraft) ? L("本机和局域网服务可不填") : "sk-…"
         default: "sk-…"
         }
@@ -897,6 +915,9 @@ struct AISettingsView: View {
     }
 
     private var footnote: String {
+        if provider.id == .omlx {
+            return L("整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。")
+        }
         if provider.id == .opencodeGo {
             return L("OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。")
         }

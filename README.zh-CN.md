@@ -140,6 +140,8 @@ Mac 版用到什么功能才要什么权限，拒了也不耽误别的功能：
 
 Mac 版还可粘贴 OpenCode Go 的个人 API key 并选择 Go 模型翻译。OpenCode Go 主要面向编码代理，官方未承诺会议翻译会计入订阅额度，使用前请确认条件和限额。
 
+Mac 版也可选择本机 oMLX 模型（需 Apple 芯片和 macOS 15+）。在 oMLX 启动 OpenAI 兼容服务（默认地址 `http://localhost:8000/v1/`）后，Cicada 会从服务目录读取模型；若未开启 API key 验证，key 可留空。整句翻译和实时纪要由本机模型处理，实时字幕里的半句译文仍由 Google 翻译。
+
 换服务后，实时纪要和整句翻译照样能用，OpenRouter 和 ZenMux 还能用 Gemini 的自然人声做同传；一步语音翻译和声音克隆则只有 Ling 支持。用自建服务时，纪要和说话人识别可以单独换更强的模型，或者接另一个服务（填自己的地址和 key）；模型从列表里搜，搜不到也能直接手填。Windows、Linux、Android 换其他服务后，“听对方”也交给新服务处理，字幕会比 Ling 晚 1–2 秒。连不上时，设置里会直接提示是 key、模型还是代理问题（代理说明见[设置页](https://cicada.indaloop.app/start/#proxy)）。
 
 ## 系统要求与安装

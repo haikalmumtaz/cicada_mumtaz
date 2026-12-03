@@ -2,7 +2,7 @@ import Foundation
 
 struct AIProvider: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Identifiable {
-        case ling, openrouter, zenmux, openai, chatgptSubscription, opencodeGo, custom
+        case ling, openrouter, zenmux, openai, chatgptSubscription, opencodeGo, omlx, custom
         var id: String { rawValue }
     }
 
@@ -71,6 +71,11 @@ struct AIProvider: Identifiable, Equatable {
         textModels: [Model(id: "qwen3.8-flash", note: "")],
         voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
+    static let omlx = AIProvider(
+        id: .omlx, name: "oMLX", base: URL(string: "http://localhost:8000/v1/"),
+        site: URL(string: "https://omlx.ai/"),
+        textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
+
     var catalogBase: URL? {
         id == .opencodeGo ? URL(string: "https://opencode.ai/inference/go/v1/") : base
     }
@@ -79,7 +84,7 @@ struct AIProvider: Identifiable, Equatable {
         id: .custom, name: L("自定义服务"), base: nil, site: nil,
         textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
-    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .chatgptSubscription, .opencodeGo, .custom]
+    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .chatgptSubscription, .opencodeGo, .omlx, .custom]
 
     static func named(_ raw: String) -> AIProvider { all.first { $0.id.rawValue == raw } ?? .ling }
 
@@ -176,6 +181,9 @@ struct AIConfig: Equatable {
             body["max_tokens"] = maxTokens
             body["temperature"] = 0.2
             body["reasoning"] = ["enabled": false]
+        case .omlx:
+            body["max_tokens"] = maxTokens
+            body["temperature"] = 0.2
         case .custom:
             body["max_tokens"] = maxTokens
             body["temperature"] = 0.2

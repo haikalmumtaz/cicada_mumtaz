@@ -72,6 +72,12 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         return ling
     }
 
+    private func omlxClient() -> LingClient {
+        let ling = client()
+        ling.config = { AIConfig(provider: .omlx, base: AIProvider.omlx.base, textModel: "mlx-community/Qwen3-4B-4bit") }
+        return ling
+    }
+
     private func chatGPTClient() throws -> LingClient {
         let account = ChatGPTAccount(clientID: "test-client", subject: "test-subject", email: "test@example.com",
                                      name: nil, idToken: nil, accessToken: "test-access-token",
@@ -309,6 +315,36 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         #expect(LingStub.sent.first?.path == "/inference/go/v1/models")
         #expect(LingStub.sent.first?.auth == "Bearer go-secret-key")
         #expect(LingStub.sent.first?.userAgent?.hasPrefix("Cicada/") == true)
+    }
+
+    @Test func omlxLoadsCatalogAndTranslatesWithoutAnApiKey() async throws {
+        let ling = omlxClient()
+        LingStub.reset(200, "")
+        LingStub.respond = { body in
+            body.isEmpty ? (200, #"{"data":[{"id":"mlx-community/Qwen3-4B-4bit"}]}"#)
+                : (200, LingStub.chatReply("Hello."))
+        }
+
+        await ling.fetchCatalog()
+        let out = try await ling.chat(content: "Translate.", instruction: "你好", priority: .translate)
+
+        #expect(ling.key == "")
+        #expect(ling.catalog == ["mlx-community/Qwen3-4B-4bit"])
+        #expect(out == "Hello.")
+        #expect(LingStub.sent.map(\.path) == ["/v1/models", "/v1/chat/completions"])
+        #expect(LingStub.sent.allSatisfy { $0.host == "localhost" && $0.auth == nil })
+    }
+
+    @Test func omlxSendsBearerKeyWhenLocalAuthenticationIsConfigured() async {
+        let ling = omlxClient()
+        #expect(AIKey.save("omlx-secret-key", "omlx"))
+        LingStub.reset(200, #"{"data":[{"id":"mlx-community/Qwen3-4B-4bit"}]}"#)
+
+        await ling.fetchCatalog()
+
+        #expect(ling.catalog == ["mlx-community/Qwen3-4B-4bit"])
+        #expect(LingStub.sent.first?.path == "/v1/models")
+        #expect(LingStub.sent.first?.auth == "Bearer omlx-secret-key")
     }
 
     @Test func openCodeGoForbiddenEntitlementDoesNotMarkTheKeyInvalid() async {

@@ -108,4 +108,13 @@ struct AIProviderTests {
         #expect(AIProvider.opencodeGo.catalogBase?.absoluteString == "https://opencode.ai/inference/go/v1/")
         #expect(AIProvider.opencodeGo.textModels.first?.id == "qwen3.8-flash")
     }
+
+    @Test func omlxUsesItsLocalOpenAICompatibleEndpoint() {
+        #expect(AIProvider.omlx.base?.absoluteString == "http://localhost:8000/v1/")
+        #expect(AIProvider.omlx.catalogBase == AIProvider.omlx.base)
+        #expect(AIProvider.omlx.textModels.isEmpty)
+        let body = shaped(.omlx)
+        #expect(body["max_tokens"] as? Int == 50 && body["temperature"] as? Double == 0.2)
+        #expect(body["reasoning"] == nil && body["thinking"] == nil)
+    }
 }

@@ -3,6 +3,12 @@ import Testing
 @testable import Cicada
 
 struct AICheckTests {
+    @Test func modelCatalogProvidersCheckTheKeyStepFirst() {
+        #expect(AICheck.firstStep(.omlx) == .key)
+        #expect(AICheck.firstStep(.openai) == .key)
+        #expect(AICheck.firstStep(.zenmux) == .text)
+    }
+
     @Test func eachFailureStopsAtItsStep() {
         #expect(AICheck.classify(.network, at: .text)! == (.reach, .unreachable, nil))
         #expect(AICheck.classify(.timeout, at: .key)! == (.reach, .unreachable, nil))

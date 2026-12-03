@@ -140,6 +140,8 @@ The table below shows the setup on Apple silicon Macs. When using a self-hosted 
 
 On Mac, you can also enter a personal OpenCode Go API key and choose a Go model for translation. Go is designed primarily for coding agents; OpenCode doesn't promise that meeting-translation traffic is covered by the subscription allowance, so check its terms and limits first.
 
+On Apple silicon Macs running macOS 15 or later, you can also choose a local oMLX model. Start oMLX's OpenAI-compatible server (default `http://localhost:8000/v1/`); Cicada reads the available models from its catalog. Leave the API key blank unless you enabled server authentication. Full-sentence translation and live notes run through oMLX on your Mac; partial live-caption translations still use Google Translate.
+
 After switching, live notes and full-sentence translation still work, and OpenRouter and ZenMux can also use natural Gemini voices for interpreting; one-step voice translation and voice cloning are supported only by Ling. With a self-hosted service, notes and speaker naming can use a stronger model of their own, or connect to another service (enter its own address and key); search for models in the list, or type one in directly if it isn't found. When Windows, Linux, or Android switches to another service, listening to the other side also goes through the new service, so subtitles run 1–2 seconds behind Ling. If a connection fails, Settings tells you directly whether it's a key, model, or proxy issue (see the [setup page](https://cicada.indaloop.app/en/start/#proxy) for proxy details).
 
 ## Requirements & Installation

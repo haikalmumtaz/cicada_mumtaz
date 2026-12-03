@@ -178,6 +178,7 @@ final class LingClient: ObservableObject {
             guard let base = c.base else { return nil }
             return AIKey.read(c.provider.id.rawValue) ?? (AIProvider.isNearby(base.absoluteString) ? "" : nil)
         }
+        if c.provider.id == .omlx { return AIKey.read(c.provider.id.rawValue) ?? "" }
         return AIKey.read(c.provider.id.rawValue)
     }
     var notesKey: String? {
@@ -345,6 +346,9 @@ final class LingClient: ObservableObject {
                 r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
             case .opencodeGo:
                 _ = try await getData("models", base: c.provider.catalogBase, key: key)
+                r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
+            case .omlx:
+                _ = try await getData("models", base: c.base, key: key)
                 r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
             case .chatgptSubscription:
                 let token: String

@@ -118,7 +118,7 @@ struct AICheck: Equatable {
     static func isOK(_ s: State) -> Bool { if case .ok = s { true } else { false } }
 
     static func firstStep(_ provider: AIProvider.Kind) -> StepID {
-        if provider == .openrouter || provider == .openai || provider == .chatgptSubscription || provider == .opencodeGo {
+        if provider == .openrouter || provider == .openai || provider == .chatgptSubscription || provider == .opencodeGo || provider == .omlx {
             return .key
         }
         return .text

@@ -1725,3 +1725,6 @@
 "粘贴 OpenCode Go API key" = "OpenCode Go API key を貼り付け";
 "OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。" = "OpenCode Go を利用できません。Go の契約と API key の権限を確認してください。";
 "OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。" = "OpenCode Go は主にコーディングエージェント向けです。会議翻訳が契約の利用枠に含まれるとは公式に保証されていません。認識したテキストは OpenCode に送信され、音声認識と録音はこの Mac に残ります。";
+"需要 Apple 芯片和 macOS 15+；先启动 oMLX 并加载模型。默认 key 可留空，若开启 API key 验证再填写。" = "Apple シリコンと macOS 15 以降が必要です。oMLX を起動してモデルを読み込んでください。API key 認証を有効にしていない場合、キーは空欄のままでかまいません。";
+"API key（可选；仅当 oMLX 要求时填写）" = "API key（任意。oMLX が要求する場合のみ入力）";
+"整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。" = "文全体の翻訳とメモはこの Mac 上の oMLX で処理され、外部 AI サービスには送信されません。字幕の途中翻訳には引き続き Google 翻訳を使います。サーバーで API key 認証を有効にした場合、キーは localhost にのみ送信されます。";
