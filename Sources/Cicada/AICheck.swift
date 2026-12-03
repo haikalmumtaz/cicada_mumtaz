@@ -118,7 +118,10 @@ struct AICheck: Equatable {
     static func isOK(_ s: State) -> Bool { if case .ok = s { true } else { false } }
 
     static func firstStep(_ provider: AIProvider.Kind) -> StepID {
-        provider == .openrouter || provider == .openai || provider == .chatgptSubscription ? .key : .text
+        if provider == .openrouter || provider == .openai || provider == .chatgptSubscription || provider == .opencodeGo {
+            return .key
+        }
+        return .text
     }
 
     static func classify(_ failure: LingClient.Failure, at step: StepID) -> (StepID, Reason, Int?)? {
@@ -185,6 +188,8 @@ struct AICheck: Equatable {
         case .noModel: return L("\(service) 上找不到 \(model) 这个模型。")
         case .noJSON: return L("这个服务不支持 JSON，纪要写不了；翻译照常。")
         case .busy: return L("\(service) 现在很忙，key 没问题。开会时会自动重试。")
+        case .serverError where service == "OpenCode Go" && f.code == 403:
+            return L("OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。")
         case .serverError: return L("\(service) 暂时出错（HTTP \(f.code ?? 0)），稍后再试。")
         }
     }

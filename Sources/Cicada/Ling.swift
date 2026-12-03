@@ -145,6 +145,8 @@ final class LingClient: ObservableObject {
     @Published private(set) var chatGPTLoginInProgress = false
     @Published var chatGPTNotice: String?
     private let chatGPT = ChatGPTSubscription()
+    private let fallbackGoSessionID = "cicada-" + UUID().uuidString.lowercased()
+    var goConversationID: String?
     private var listed: Set<String>?
     var proxyHint: (() async -> AICheck.ProxyHint)?
     var localNetworkProbe: ((URL) async -> Bool)?
@@ -340,6 +342,9 @@ final class LingClient: ObservableObject {
                 r.balance = AICheck.balance(key: info, credits: credits)
             case .openai:
                 _ = try await get("models", key: key)
+                r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
+            case .opencodeGo:
+                _ = try await getData("models", base: c.provider.catalogBase, key: key)
                 r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
             case .chatgptSubscription:
                 let token: String
@@ -571,7 +576,7 @@ final class LingClient: ObservableObject {
             guard let key else { return }
             token = key
         }
-        guard let data = try? await getData("models", base: c.base, key: token) else { return }
+        guard let data = try? await getData("models", base: c.provider.catalogBase, key: token) else { return }
         if c.provider.id == .chatgptSubscription {
             catalog = ChatGPTSubscription.models(fromCatalog: data)
             listed = Set(catalog)
@@ -605,6 +610,7 @@ final class LingClient: ObservableObject {
         } else {
             key = configuredKey
         }
+        let goSessionID = c.provider.id == .opencodeGo ? goConversationID ?? fallbackGoSessionID : nil
         if let simulate {
             if simulate == .rateLimited { rateLimitedAt = Date() }
             throw simulate
@@ -656,11 +662,13 @@ final class LingClient: ObservableObject {
                 } else {
                     let root: [String: Any]
                     do {
-                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
+                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide,
+                                                  sessionID: goSessionID)
                     } catch Failure.http(400) where body["response_format"] != nil {
                         debugLog("ling: \(priority) JSON mode refused (400), asking again without it")
                         body["response_format"] = nil
-                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide)
+                        root = try await postChat(body, base: c.base, key: key, timeout: timeout, notes: notesSide,
+                                                  sessionID: goSessionID)
                     }
                     guard let choice = (root["choices"] as? [[String: Any]])?.first,
                           let message = choice["message"] as? [String: Any],
@@ -992,14 +1000,16 @@ final class LingClient: ObservableObject {
     }
 
     private func postChat(_ body: [String: Any], base: URL? = nil, key: String, timeout: TimeInterval,
-                          notes: Bool = false) async throws -> [String: Any] {
+                          notes: Bool = false, sessionID: String? = nil) async throws -> [String: Any] {
         do {
-            return try await post("chat/completions", body: body, base: base, key: key, timeout: timeout, notes: notes)
+            return try await post("chat/completions", body: body, base: base, key: key, timeout: timeout, notes: notes,
+                                 sessionID: sessionID)
         } catch Failure.http(let code) where (code == 400 || code == 422) && body["chat_template_kwargs"] != nil {
             var plain = body
             plain["chat_template_kwargs"] = nil
             do {
-                let root = try await post("chat/completions", body: plain, base: base, key: key, timeout: timeout, notes: notes)
+                let root = try await post("chat/completions", body: plain, base: base, key: key, timeout: timeout, notes: notes,
+                                          sessionID: sessionID)
                 debugLog("ai custom: chat_template_kwargs refused (HTTP \(code)), sent without it from now on")
                 noTemplateKwargs.insert(Self.server(base ?? config().base))
                 return root
@@ -1010,12 +1020,15 @@ final class LingClient: ObservableObject {
     }
 
     private func post(_ path: String, body: [String: Any], base: URL? = nil, key: String, timeout: TimeInterval,
-                      notes: Bool = false) async throws -> [String: Any] {
+                      notes: Bool = false, sessionID: String? = nil) async throws -> [String: Any] {
         guard let base = base ?? config().base else { throw Failure.noKey }
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if config().provider.id == .opencodeGo {
+            req.setValue(sessionID ?? goConversationID ?? fallbackGoSessionID, forHTTPHeaderField: "x-opencode-session")
+        }
         let data = try await send(req, key: key, notes: notes)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.parse }
         return root
@@ -1037,6 +1050,10 @@ final class LingClient: ObservableObject {
                       notes: Bool = false) async throws -> Data {
         var req = request
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if config().provider.id == .opencodeGo {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+            req.setValue("Cicada/\(version)", forHTTPHeaderField: "User-Agent")
+        }
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         let data: Data
         let response: URLResponse
@@ -1060,6 +1077,7 @@ final class LingClient: ObservableObject {
                 }
                 throw Failure.chatGPT(Self.responseErrorCode(data) ?? "http\(code)")
             }
+            if code == 403, config().provider.id == .opencodeGo { throw Failure.http(code) }
             if !notes, keyState != .invalid { keyState = .invalid }
             throw Failure.invalidKey
         case 429:

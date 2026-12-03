@@ -626,6 +626,7 @@ final class AppModel: ObservableObject {
             debugLog("mic auto-on: user started listening")
         }
         let session = store.begin()
+        ling.goConversationID = session.id
         diagnostics.begin()
         speakers.reset()
         lineForSegment = [:]

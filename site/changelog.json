@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.12.0",
+    "date": "2026-12-03",
+    "title": "Mac 版可以用 OpenCode Go 的模型翻译",
+    "summary": "在 Mac 版设置里选择 OpenCode Go 并粘贴 API key，可以选用 Go 模型翻译和写实时纪要。OpenCode Go 主要面向编码代理；会议翻译是否受订阅额度覆盖请以 OpenCode 条款为准。",
+    "image": null,
+    "items": [
+      {
+        "kind": "new",
+        "platforms": [
+          "mac"
+        ],
+        "title": "Mac 版 AI 服务新增 OpenCode Go。",
+        "text": "粘贴个人 Go API key 后可从模型目录选择模型用于翻译和实时纪要。OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度，请先确认使用条件和限额。"
+      }
+    ]
+  },
+  {
     "version": "1.11.0",
     "date": "2026-11-29",
     "title": "iPhone 版公开测试，Mac 版通过公证",

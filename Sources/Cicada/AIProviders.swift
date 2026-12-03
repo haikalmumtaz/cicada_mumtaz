@@ -2,7 +2,7 @@ import Foundation
 
 struct AIProvider: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Identifiable {
-        case ling, openrouter, zenmux, openai, chatgptSubscription, custom
+        case ling, openrouter, zenmux, openai, chatgptSubscription, opencodeGo, custom
         var id: String { rawValue }
     }
 
@@ -65,11 +65,21 @@ struct AIProvider: Identifiable, Equatable {
         site: URL(string: "https://chatgpt.com/settings/usage"),
         textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
+    static let opencodeGo = AIProvider(
+        id: .opencodeGo, name: "OpenCode Go", base: URL(string: "https://opencode.ai/inference/go/openai/v1/"),
+        site: URL(string: "https://opencode.ai/docs/go/"),
+        textModels: [Model(id: "qwen3.8-flash", note: "")],
+        voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
+
+    var catalogBase: URL? {
+        id == .opencodeGo ? URL(string: "https://opencode.ai/inference/go/v1/") : base
+    }
+
     static let custom = AIProvider(
         id: .custom, name: L("自定义服务"), base: nil, site: nil,
         textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
-    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .chatgptSubscription, .custom]
+    static let all: [AIProvider] = [.ling, .openrouter, .zenmux, .openai, .chatgptSubscription, .opencodeGo, .custom]
 
     static func named(_ raw: String) -> AIProvider { all.first { $0.id.rawValue == raw } ?? .ling }
 
@@ -162,6 +172,10 @@ struct AIConfig: Equatable {
             body["reasoning_effort"] = "none"
         case .chatgptSubscription:
             break
+        case .opencodeGo:
+            body["max_tokens"] = maxTokens
+            body["temperature"] = 0.2
+            body["reasoning"] = ["enabled": false]
         case .custom:
             body["max_tokens"] = maxTokens
             body["temperature"] = 0.2
@@ -185,8 +199,11 @@ struct AIConfig: Equatable {
         var ids: [String] = []
         for m in list {
             guard let id = m["id"] as? String, !id.hasSuffix(":batch") else { continue }
+            if let type = m["type"] as? String,
+               ["decision", "embedding", "image", "video", "transcription", "realtime"].contains(type) { continue }
             let arch = m["architecture"] as? [String: Any]
-            let out = (m["output_modalities"] ?? arch?["output_modalities"]) as? [String]
+            let modalities = m["modalities"] as? [String: Any]
+            let out = (m["output_modalities"] ?? arch?["output_modalities"] ?? modalities?["output"]) as? [String]
             if let out, out != ["text"], !out.contains("text") { continue }
             if out == nil, id.range(of: #"(embed|whisper|tts|asr|transcribe|dall-e|image|moderation|realtime|audio|sora|search)"#,
                                     options: .regularExpression) != nil { continue }

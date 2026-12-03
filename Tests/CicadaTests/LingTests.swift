@@ -6,7 +6,7 @@ import Testing
 final class LingStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var reply: (Int, String) = (200, "")
     nonisolated(unsafe) static var seen: [(at: Date, body: [String: Any])] = []
-    nonisolated(unsafe) static var sent: [(host: String, auth: String?)] = []
+    nonisolated(unsafe) static var sent: [(host: String, auth: String?, path: String, session: String?, userAgent: String?)] = []
     nonisolated(unsafe) static var respond: (([String: Any]) -> (Int, String))?
     private static let lock = NSLock()
 
@@ -35,7 +35,8 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         let (status, text) = Self.lock.withLock {
             Self.seen.append((Date(), body))
-            Self.sent.append((request.url?.host ?? "", request.value(forHTTPHeaderField: "Authorization")))
+            Self.sent.append((request.url?.host ?? "", request.value(forHTTPHeaderField: "Authorization"), request.url?.path ?? "",
+                              request.value(forHTTPHeaderField: "x-opencode-session"), request.value(forHTTPHeaderField: "User-Agent")))
             return Self.respond?(body) ?? Self.reply
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -257,12 +258,16 @@ final class LingStub: URLProtocol, @unchecked Sendable {
 
     @Test func eachServiceHasItsOwnKeyFile() throws {
         #expect(AIKey.save("sk-ling-111", "ling"))
+        #expect(AIKey.save("sk-go-333", "opencodeGo"))
         #expect(AIKey.save("sk-zen-222", "zenmux"))
         let file = folder.appendingPathComponent("ai-key-zenmux")
         #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
-        #expect(AIKey.read("ling") == "sk-ling-111" && AIKey.read("zenmux") == "sk-zen-222" && AIKey.read("openai") == nil)
+        let goFile = folder.appendingPathComponent("ai-key-opencodeGo")
+        #expect(try FileManager.default.attributesOfItem(atPath: goFile.path)[.posixPermissions] as? Int == 0o600)
+        #expect(AIKey.read("ling") == "sk-ling-111" && AIKey.read("zenmux") == "sk-zen-222")
+        #expect(AIKey.read("opencodeGo") == "sk-go-333" && AIKey.read("openai") == nil)
         AIKey.remove("zenmux")
-        #expect(AIKey.read("zenmux") == nil && AIKey.read() == "sk-ling-111")
+        #expect(AIKey.read("zenmux") == nil && AIKey.read() == "sk-ling-111" && AIKey.read("opencodeGo") == "sk-go-333")
     }
 
     @Test func maskedShowsOnlyTheEnds() {
@@ -271,6 +276,55 @@ final class LingStub: URLProtocol, @unchecked Sendable {
     }
 
     // MARK: Client
+
+    @Test func openCodeGoUsesItsOwnKeyEndpointAndMeetingSessionHeader() async throws {
+        let ling = client()
+        #expect(AIKey.save("go-secret-key", "opencodeGo"))
+        ling.config = { AIConfig(provider: .opencodeGo, base: AIProvider.opencodeGo.base, textModel: "qwen3.8-flash") }
+        ling.goConversationID = "meeting-20261203-001"
+        LingStub.reset(200, LingStub.chatReply("Hello."))
+
+        let out = try await ling.chat(content: "Translate this.", instruction: "hello", priority: .translate)
+
+        #expect(out == "Hello.")
+        #expect(LingStub.sent.count == 1)
+        #expect(LingStub.sent[0].host == "opencode.ai")
+        #expect(LingStub.sent[0].path == "/inference/go/openai/v1/chat/completions")
+        #expect(LingStub.sent[0].auth == "Bearer go-secret-key")
+        #expect(LingStub.sent[0].session == "meeting-20261203-001")
+        #expect(LingStub.sent[0].userAgent?.hasPrefix("Cicada/") == true)
+        #expect(AIKey.read("ling") == "sk-test-0000000000")
+    }
+
+    @Test func openCodeGoCatalogLoadsFromTheModelsEndpoint() async throws {
+        let ling = client()
+        #expect(AIKey.save("go-secret-key", "opencodeGo"))
+        ling.config = { AIConfig(provider: .opencodeGo, base: AIProvider.opencodeGo.base, textModel: "qwen3.8-flash") }
+        let json = #"{"data":[{"id":"qwen3.8-flash","type":"chat","modalities":{"output":["text"]}},{"id":"embedding","type":"embedding","modalities":{"output":["embedding"]}}]}"#
+        LingStub.reset(200, json)
+
+        await ling.fetchCatalog()
+
+        #expect(ling.catalog == ["qwen3.8-flash"])
+        #expect(LingStub.sent.first?.path == "/inference/go/v1/models")
+        #expect(LingStub.sent.first?.auth == "Bearer go-secret-key")
+        #expect(LingStub.sent.first?.userAgent?.hasPrefix("Cicada/") == true)
+    }
+
+    @Test func openCodeGoForbiddenEntitlementDoesNotMarkTheKeyInvalid() async {
+        let ling = client()
+        #expect(AIKey.save("go-secret-key", "opencodeGo"))
+        ling.config = { AIConfig(provider: .opencodeGo, base: AIProvider.opencodeGo.base, textModel: "qwen3.8-flash") }
+        LingStub.reset(403, #"{"type":"error","error":{"type":"EntitlementError","message":"OpenCode Go subscription required."}}"#)
+
+        await ling.check()
+
+        #expect(ling.keyState != .invalid)
+        #expect(ling.aiCheck.failure?.reason == .serverError)
+        #expect(ling.aiCheck.failure?.code == 403)
+        let message = ling.aiCheck.message(service: "OpenCode Go", host: "opencode.ai", model: "qwen3.8-flash") ?? ""
+        #expect(message.contains("OpenCode Go") && message.contains("API key"))
+    }
 
     @Test func contentGoesInTheSystemMessageAndThinkingIsOff() async throws {
         let ling = client()

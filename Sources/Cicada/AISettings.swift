@@ -610,7 +610,9 @@ struct AISettingsView: View {
                 }
             } else {
                 if ling.key == nil, provider.id != .custom {
-                    Text(L("在 \(name) 创建 key，复制后粘贴到这里。"))
+                    Text(provider.id == .opencodeGo
+                         ? L("先订阅 OpenCode Go，再粘贴个人 API key。")
+                         : L("在 \(name) 创建 key，复制后粘贴到这里。"))
                         .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
                 HStack(spacing: 8) {
@@ -672,6 +674,7 @@ struct AISettingsView: View {
     private var keyPlaceholder: String {
         switch provider.id {
         case .openrouter: "sk-or-…"
+        case .opencodeGo: L("粘贴 OpenCode Go API key")
         case .custom: AIProvider.isNearby(baseDraft) ? L("本机和局域网服务可不填") : "sk-…"
         default: "sk-…"
         }
@@ -752,7 +755,11 @@ struct AISettingsView: View {
         if let f = ling.aiCheck.failure, f.reason != .busy, !ling.aiCheck.running {
             switch f.step {
             case .reach: return ling.aiCheck.localNetworkDenied ? L("没有本地网络权限") : L("暂时连不上")
-            case .key: return L("这个 key 用不了")
+            case .key:
+                if provider.id == .opencodeGo, f.reason == .serverError, f.code == 403 {
+                    return L("OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。")
+                }
+                return L("这个 key 用不了")
             case .text: return L("模型用不了")
             }
         }
@@ -890,6 +897,9 @@ struct AISettingsView: View {
     }
 
     private var footnote: String {
+        if provider.id == .opencodeGo {
+            return L("OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。")
+        }
         if provider.id == .chatgptSubscription {
             return L("翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。")
         }

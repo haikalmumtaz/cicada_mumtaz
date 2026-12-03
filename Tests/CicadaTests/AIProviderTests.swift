@@ -13,6 +13,9 @@ struct AIProviderTests {
         #expect((shaped(.ling)["thinking"] as? [String: String])?["type"] == "disabled")
         #expect((shaped(.zenmux)["reasoning"] as? [String: Bool])?["enabled"] == false)
         #expect((shaped(.openrouter)["reasoning"] as? [String: Bool])?["enabled"] == false)
+        let go = shaped(.opencodeGo)
+        #expect(go["max_tokens"] as? Int == 50 && go["temperature"] as? Double == 0.2)
+        #expect((go["reasoning"] as? [String: Bool])?["enabled"] == false)
         let openai = shaped(.openai)
         #expect(openai["reasoning_effort"] as? String == "none")
         #expect(openai["max_completion_tokens"] as? Int == 50)
@@ -91,10 +94,18 @@ struct AIProviderTests {
     @Test func catalogKeepsTextModelsRecommendedFirst() throws {
         let json = """
         {"data":[{"id":"z/chat","output_modalities":["text"]},{"id":"g/tts","output_modalities":["speech"]},
-        {"id":"a/chat","architecture":{"output_modalities":["text"]}},{"id":"g/flash:batch"},{"id":"text-embedding-3-small"},
-        {"id":"qwen3:14b"},{"id":"rec/one"}]}
+        {"id":"a/chat","architecture":{"output_modalities":["text"]}},{"id":"go/chat","type":"chat","modalities":{"output":["text"]}},
+        {"id":"decision","type":"decision","modalities":{"output":["decision"]}},
+        {"id":"embedding","type":"embedding","modalities":{"output":["embedding"]}},
+        {"id":"g/flash:batch"},{"id":"text-embedding-3-small"},{"id":"qwen3:14b"},{"id":"rec/one"}]}
         """
         let ids = AIConfig.textModels(fromCatalog: Data(json.utf8), recommended: ["rec/one"])
-        #expect(ids == ["rec/one", "a/chat", "qwen3:14b", "z/chat"])
+        #expect(ids == ["rec/one", "a/chat", "go/chat", "qwen3:14b", "z/chat"])
+    }
+
+    @Test func openCodeGoUsesItsSeparateCatalogAndChatRoutes() {
+        #expect(AIProvider.opencodeGo.base?.absoluteString == "https://opencode.ai/inference/go/openai/v1/")
+        #expect(AIProvider.opencodeGo.catalogBase?.absoluteString == "https://opencode.ai/inference/go/v1/")
+        #expect(AIProvider.opencodeGo.textModels.first?.id == "qwen3.8-flash")
     }
 }

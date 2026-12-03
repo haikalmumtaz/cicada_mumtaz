@@ -93,6 +93,9 @@ struct AICheckSteps: View {
             guard let rec = p.textModels.first?.id, rec != model.settings.textModel else { return recheck }
             return [Action(title: L("换成推荐的 \(rec)")) { model.useRecommendedTextModel() }]
         case .serverError:
+            if p.id == .opencodeGo, f.code == 403, let site = p.site {
+                return [Action(title: L("打开 \(p.name)")) { NSWorkspace.shared.open(site) }] + recheck
+            }
             return recheck
         case .badAddress, .noJSON, .busy:
             return []

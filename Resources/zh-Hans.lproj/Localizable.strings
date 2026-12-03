@@ -1603,3 +1603,7 @@
 "来自当前 ChatGPT 账户可用模型" = "来自当前 ChatGPT 账户可用模型";
 "翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。" = "翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。";
 "ChatGPT 订阅" = "ChatGPT 订阅";
+"先订阅 OpenCode Go，再粘贴个人 API key。" = "先订阅 OpenCode Go，再粘贴个人 API key。";
+"粘贴 OpenCode Go API key" = "粘贴 OpenCode Go API key";
+"OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。" = "OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。";
+"OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。" = "OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。";

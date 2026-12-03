@@ -1721,3 +1721,7 @@
 "来自当前 ChatGPT 账户可用模型" = "現在の ChatGPT アカウントで利用できるモデル";
 "翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。" = "翻訳や議事メモでは認識後のテキストを OpenAI に送信します。音声認識と録音はこの Mac に残ります。ChatGPT を利用できない場合、テキストを Google に転送しません。話し終えて文が完成してから翻訳します。";
 "ChatGPT 订阅" = "ChatGPT サブスクリプション";
+"先订阅 OpenCode Go，再粘贴个人 API key。" = "先に OpenCode Go を契約し、個人用 API key を貼り付けてください。";
+"粘贴 OpenCode Go API key" = "OpenCode Go API key を貼り付け";
+"OpenCode Go 订阅不可用；请检查 Go 订阅和 API key 权限。" = "OpenCode Go を利用できません。Go の契約と API key の権限を確認してください。";
+"OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。" = "OpenCode Go は主にコーディングエージェント向けです。会議翻訳が契約の利用枠に含まれるとは公式に保証されていません。認識したテキストは OpenCode に送信され、音声認識と録音はこの Mac に残ります。";
