@@ -62,7 +62,7 @@ final class ListenEngine {
     private struct CloudSession {
         var replaced: (lang: Lang?, confirmed: Bool)
         let awaiting: Lang?
-        let via: (provider: AIProvider.Kind?, server: Bool)
+        let via: (provider: AIProvider.Kind?, route: String?)
         var lang: Lang?
         var failures = 0
     }
@@ -73,10 +73,7 @@ final class ListenEngine {
         Recognition.serverPreferred && !serverFellBack && translator?.ling.transcribes == true
     }
     private(set) var cloudBack: (name: String, at: Date)?
-    var cloudService: String? {
-        guard let ling = translator?.ling, ling.hearsAudio || ling.transcribes else { return nil }
-        return ling.config().provider.name
-    }
+    var cloudService: String? { translator?.ling.hearingServiceName }
     var offersCloud: Bool {
         guard isRunning, !cloudListening, cloudService != nil else { return false }
         guard recognizer == nil || !recordable else { return false }
@@ -203,7 +200,8 @@ final class ListenEngine {
     func refreshInstalledLocales() async {
         installedLocales = await Recognition.installedLocales()
         if let simulatedModels { installedLocales.formIntersection(simulatedModels) }
-        candidates = sourceLanguages.filter { installedLocales.contains($0.locale) }
+        candidates = serverHears || Recognition.cloudOnly
+            ? sourceLanguages : sourceLanguages.filter { installedLocales.contains($0.locale) }
         debugLog("installed speech models: \(installedLocales.sorted()) candidates=\(candidates.map(\.locale))")
         if cloudListening { cloudModelArrived() }
         onStateChange?()
@@ -1008,7 +1006,8 @@ final class ListenEngine {
             recognizer = nil
             Task { await old.cancel() }
         }
-        cloud = CloudSession(replaced: replaced, awaiting: awaiting, via: (translator.ling.provider.id, serverHears))
+        cloud = CloudSession(replaced: replaced, awaiting: awaiting,
+                             via: (translator.ling.provider.id, translator.ling.hearingRouteID))
         unconfirmed = []
         segments.removeAll()
         volatileText = ""
@@ -1076,11 +1075,16 @@ final class ListenEngine {
     }
 
     func aiServiceChanged() {
+        candidates = serverHears || Recognition.cloudOnly
+            ? sourceLanguages : sourceLanguages.filter { installedLocales.contains($0.locale) }
         guard let via = cloud?.via else { return }
         let provider = translator?.ling.provider.id
-        guard provider != via.provider || (via.server && !Recognition.serverPreferred) else { return }
-        debugLog("cloud: the AI service changed (\(via.provider?.rawValue ?? "?") → \(provider?.rawValue ?? "?")), back to this Mac")
-        stopCloud()
+        let route = translator?.ling.hearingRouteID
+        guard provider == via.provider, route == via.route else {
+            debugLog("cloud: the AI service changed (\(via.provider?.rawValue ?? "?") → \(provider?.rawValue ?? "?")), back to this Mac")
+            stopCloud()
+            return
+        }
     }
 
 

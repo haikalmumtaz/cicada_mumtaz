@@ -68,13 +68,13 @@ enum Recognition {
     enum ModelStatus { case installed, downloadable, unsupported }
 
     static var isAvailable: Bool {
-        if host != nil || cloudOnly { return true }
+        if host != nil || cloudOnly || serverPreferred { return true }
         if !legacy, #available(macOS 26, *) { return SpeechTranscriber.isAvailable || dictationModel }
         return true
     }
 
-    static func authorize() async -> Bool {
-        guard legacy else { return true }
+    static func authorize(requireLocal: Bool = false) async -> Bool {
+        guard legacy, requireLocal || !serverPreferred else { return true }
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized: return true
         case .denied, .restricted: return false
@@ -86,11 +86,11 @@ enum Recognition {
     }
 
     static var authorizationDenied: Bool {
-        legacy && [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus())
+        legacy && !serverPreferred && [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus())
     }
 
     static var dictationEnabled: Bool {
-        guard legacy else { return true }
+        guard legacy, !serverPreferred else { return true }
         let domain = "com.apple.assistant.support" as CFString
         func on(_ key: String) -> Bool {
             (CFPreferencesCopyAppValue(key as CFString, domain) as? NSNumber)?.boolValue ?? false
@@ -99,7 +99,7 @@ enum Recognition {
     }
 
     static var ready: Bool {
-        !legacy || (dictationEnabled && SFSpeechRecognizer.authorizationStatus() == .authorized)
+        serverPreferred || !legacy || (dictationEnabled && SFSpeechRecognizer.authorizationStatus() == .authorized)
     }
 
     static let dictationOff = NSError(domain: "LiveSubsSpeech", code: 3,
@@ -176,7 +176,7 @@ enum Recognition {
         if !legacy, #available(macOS 26, *) {
             return try await Analyzer.start(locale, drafts: drafts, confidence: confidence)
         }
-        guard await authorize() else { throw notAllowed }
+        guard await authorize(requireLocal: true) else { throw notAllowed }
         guard dictationEnabled else { throw dictationOff }
         return try LegacyStream(locale: locale, drafts: drafts, role: speaking ? .speak : background ? .background : drafts ? .listen : .other)
     }

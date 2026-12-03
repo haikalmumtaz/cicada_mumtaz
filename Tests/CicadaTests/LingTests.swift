@@ -6,12 +6,13 @@ import Testing
 final class LingStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var reply: (Int, String) = (200, "")
     nonisolated(unsafe) static var seen: [(at: Date, body: [String: Any])] = []
+    nonisolated(unsafe) static var bodies: [Data] = []
     nonisolated(unsafe) static var sent: [(host: String, auth: String?, path: String, session: String?, userAgent: String?)] = []
     nonisolated(unsafe) static var respond: (([String: Any]) -> (Int, String))?
     private static let lock = NSLock()
 
     static func reset(_ status: Int = 200, _ body: String) {
-        lock.withLock { reply = (status, body); seen = []; sent = []; respond = nil }
+        lock.withLock { reply = (status, body); seen = []; bodies = []; sent = []; respond = nil }
     }
 
     static func chatReply(_ text: String, finish: String? = "stop") -> String {
@@ -25,7 +26,7 @@ final class LingStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     override func startLoading() {
-        var data = Data()
+        var data = request.httpBody ?? Data()
         if let stream = request.httpBodyStream {
             stream.open()
             var buf = [UInt8](repeating: 0, count: 4096)
@@ -35,6 +36,7 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         let (status, text) = Self.lock.withLock {
             Self.seen.append((Date(), body))
+            Self.bodies.append(data)
             Self.sent.append((request.url?.host ?? "", request.value(forHTTPHeaderField: "Authorization"), request.url?.path ?? "",
                               request.value(forHTTPHeaderField: "x-opencode-session"), request.value(forHTTPHeaderField: "User-Agent")))
             return Self.respond?(body) ?? Self.reply
@@ -76,6 +78,41 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         let ling = client()
         ling.config = { AIConfig(provider: .omlx, base: AIProvider.omlx.base, textModel: "mlx-community/Qwen3-4B-4bit") }
         return ling
+    }
+
+    @Test func omlxTranscriptionIsIndependentOfTheTranslationProviderAndAllowsNoKey() async throws {
+        LingStub.reset(200, #"{"text":"Halo, apa kabar?","language":"indonesian"}"#)
+        let ling = client()
+        ling.config = { AIConfig(provider: .openai, base: AIProvider.openai.base, textModel: "gpt-test") }
+        ling.audioTranscriptionConfig = {
+            AudioTranscriptionConfig(provider: .omlx, base: AIProvider.omlx.base!,
+                                     model: "mlx-community/whisper-large-v3-turbo-asr-8bit", key: "")
+        }
+
+        #expect(ling.transcribes)
+        #expect(ling.hearingServiceName == "oMLX")
+        let heard = try await ling.transcribe(Data("wav".utf8), language: "id")
+
+        #expect(heard.text == "Halo, apa kabar?")
+        #expect(heard.language == "indonesian")
+        #expect(LingStub.sent.last?.host == "localhost")
+        #expect(LingStub.sent.last?.path == "/v1/audio/transcriptions")
+        #expect(LingStub.sent.last?.auth == nil)
+        let body = String(data: LingStub.bodies.last ?? Data(), encoding: .utf8) ?? ""
+        #expect(body.contains("mlx-community/whisper-large-v3-turbo-asr-8bit"))
+        #expect(body.contains("name=\"language\""))
+        #expect(body.contains("\r\n\r\nid\r\n"))
+    }
+
+    @Test func omlxTranscriptionSendsItsSavedOptionalKey() async throws {
+        LingStub.reset(200, #"{"text":"Halo","language":"id"}"#)
+        let ling = client()
+        ling.config = { AIConfig(provider: .chatgptSubscription, base: AIProvider.chatgptSubscription.base, textModel: "gpt-test") }
+        ling.audioTranscriptionConfig = {
+            AudioTranscriptionConfig(provider: .omlx, base: AIProvider.omlx.base!, model: "whisper", key: "local-key")
+        }
+        _ = try await ling.transcribe(Data("wav".utf8), language: nil)
+        #expect(LingStub.sent.last?.auth == "Bearer local-key")
     }
 
     private func chatGPTClient() throws -> LingClient {

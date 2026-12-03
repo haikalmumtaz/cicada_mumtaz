@@ -129,6 +129,16 @@ struct CloudVoice: Equatable {
     let gender: String
 }
 
+struct AudioTranscriptionConfig: Equatable {
+    let provider: AIProvider.Kind
+    let base: URL
+    let model: String
+    let key: String
+
+    var name: String { AIProvider.named(provider.rawValue).name }
+    var routeID: String { "\(provider.rawValue):\(base.absoluteString):\(model)" }
+}
+
 struct AIConfig: Equatable {
     var provider: AIProvider
     var base: URL?

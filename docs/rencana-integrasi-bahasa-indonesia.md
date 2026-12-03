@@ -208,12 +208,14 @@ Lakukan panggilan percobaan dengan peserta kedua yang dapat memastikan bahwa sua
 
 - [ ] Uji jalur subtitle bawaan dan kemungkinan target melalui bahasa sistem, jika disetujui.
 - [x] Tambahkan pilihan target Indonesia khusus subtitle tanpa menambahkannya ke target keluaran suara.
+- [x] Tambahkan Bahasa Indonesia sebagai bahasa sumber untuk jalur pengenalan yang mendukungnya; pemetaan locale dan pilihan bahasa diuji lewat tes unit.
 - [ ] Ukur kualitas dan jeda subtitle Inggris → Indonesia serta fallback terjemahan.
 - [ ] Catat apakah jalur penerjemahan lokal/online dan data yang dibagikan.
 
 ### Tahap 2 — Evaluasi model dan provider
 
-- [ ] Verifikasi endpoint serta model oMLX; identifikasi apakah ASR butuh server lokal terpisah.
+- [ ] Verifikasi endpoint serta model oMLX yang berjalan; uji kompatibilitas aktual server dan identifikasi kebutuhan sumber daya.
+- [x] Tambahkan pilihan ASR oMLX terpisah dari provider penerjemah, menggunakan endpoint lokal `http://localhost:8000/v1/audio/transcriptions` dan model yang dapat diedit.
 - [ ] Pilih dan uji kandidat ASR Indonesia, misalnya Qwen3-ASR dan Whisper, sesuai izin dan sumber daya.
 - [ ] Bandingkan penerjemah lokal dan baseline yang tersedia.
 - [ ] Ukur akurasi, latensi, memori, dan perilaku concurrent; catat konfigurasi yang dapat direproduksi.
@@ -222,9 +224,9 @@ Lakukan panggilan percobaan dengan peserta kedua yang dapat memastikan bahwa sua
 ### Tahap 3 — Implementasi MVP interpretasi
 
 - [ ] Setujui interaksi awal push-to-talk atau alternatif sebelum implementasi.
-- [ ] Tambahkan pilihan sumber Indonesia dan hubungkan pengenal yang dipilih tanpa merusak bahasa lain.
-- [ ] Integrasikan terjemahan Inggris dan keluaran suara Cicada/BlackHole.
-- [ ] Tambahkan penanganan error yang jelas dan uji unit/integrasi pada bagian yang dapat diuji.
+- [x] Tambahkan pilihan sumber Indonesia dan hubungkan jalur ASR yang dipilih ke penerjemah tanpa mengubah target keluaran suara.
+- [ ] Integrasikan interpretasi Indonesia → Inggris dan keluaran suara Cicada/BlackHole.
+- [x] Tambahkan pemetaan bahasa Whisper serta tes unit untuk bahasa dan request multipart ASR; eksekusi tes masih menunggu toolchain SwiftPM.
 - [ ] Uji meeting nyata dengan peserta kedua.
 
 ### Tahap 4 — Optimasi dan tindak lanjut
@@ -268,6 +270,7 @@ Perhatikan lisensi [Apache-2.0 Cicada](https://github.com/wquguru/cicada/blob/ma
 | 2026-12-02 | Clone fork, buat branch kerja, tambahkan upstream, dan pindahkan dokumen ke clone. | Dokumentasi belum di-commit atau di-push; inventaris dan pengujian belum dilakukan. |
 | 2026-12-02 | Inventaris lokal hanya-baca dan pemeriksaan repository. | macOS 27.2.1, arm64, RAM 16 GiB, oMLX 0.8.2, HEAD `c85cab9` tanpa tag tepat. Model oMLX belum diperiksa; Toolchain aktif berasal dari Command Line Tools (`xcodebuild` tidak tersedia melalui `xcode-select`), sehingga perintah tes/build SwiftPM gagal membaca `swiftLanguageModes` pada `Package.swift`. |
 | 2026-12-02 | Tambahkan Bahasa Indonesia sebagai target subtitle macOS. | Pilihan `id` muncul pada pengaturan subtitle, menu utama, dan onboarding; tetap terpisah dari target suara dan bahasa sumber. Pemetaan system locale `id-ID` ditambahkan ke tes. `swiftc -frontend -parse`, `scripts/check-agents.py`, dan pemeriksaan komentar lulus. Uji runtime terjemahan belum dilakukan; `scripts/test.sh --filter LanguageTests` dan `scripts/lint.py` terhenti pada error manifest SwiftPM, bukan kegagalan tes kode. Interpretasi Indonesia → Inggris menunggu pemilihan backend ASR serta persetujuan interaksi/provider. |
+| 2026-12-03 | Tambahkan Bahasa Indonesia sebagai sumber dan sediakan ASR oMLX yang terpisah dari provider penerjemah. | Pilihan sumber `id-ID`, pemetaan label bahasa Whisper, pengaturan model oMLX, dan request multipart ke `localhost:8000/v1/audio/transcriptions` ditambahkan beserta tes unit. Teks hasil ASR diteruskan ke provider penerjemah yang sedang dipilih. Endpoint/model belum diuji terhadap server oMLX yang berjalan; hasil tes/build SwiftPM masih terhalang toolchain yang tidak menerima `swiftLanguageModes: [.v5]`. |
 
 ### Cara memperbarui dokumen
 

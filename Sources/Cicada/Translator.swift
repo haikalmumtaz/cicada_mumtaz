@@ -316,7 +316,7 @@ final class TranslationService {
     func hear(wav: Data, seconds: Double, target: String, hint: String?,
               priority: LingClient.Priority = .translate) async throws -> CloudHeard? {
         if ling.transcribes {
-            let heard = try await ling.transcribe(wav, language: nil)
+            let heard = try await ling.transcribe(wav, language: hint)
             return CloudHearing.transcript(heard.text, reported: heard.language, hint: hint, target: target, seconds: seconds)
         }
         guard ling.hearsAudio else { throw LingClient.Failure.noKey }

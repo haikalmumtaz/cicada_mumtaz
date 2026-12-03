@@ -142,6 +142,8 @@ Mac 版还可粘贴 OpenCode Go 的个人 API key 并选择 Go 模型翻译。Op
 
 Mac 版也可选择本机 oMLX 模型（需 Apple 芯片和 macOS 15+）。在 oMLX 启动 OpenAI 兼容服务（默认地址 `http://localhost:8000/v1/`）后，Cicada 会从服务目录读取模型；若未开启 API key 验证，key 可留空。整句翻译和实时纪要由本机模型处理，实时字幕里的半句译文仍由 Google 翻译。
 
+语音识别也可独立于翻译服务选择 oMLX。在“设置 › AI 服务 › 语音识别”中选择 **oMLX**，启动 `http://localhost:8000` 的本机服务并加载 `AUDIO_STT` 模型（例如 `mlx-community/whisper-large-v3-turbo-asr-8bit`），然后填入模型 ID。会议语音会发送到本机 `http://localhost:8000/v1/audio/transcriptions` 转写，识别出的文字再交给当前选择的翻译服务。使用支持印尼语的 ASR 模型时，可将源语言设为 **Bahasa Indonesia**。若 oMLX 开启了 API key 验证，Cicada 会复用已保存的 oMLX key；未启用验证则无需 key。
+
 换服务后，实时纪要和整句翻译照样能用，OpenRouter 和 ZenMux 还能用 Gemini 的自然人声做同传；一步语音翻译和声音克隆则只有 Ling 支持。用自建服务时，纪要和说话人识别可以单独换更强的模型，或者接另一个服务（填自己的地址和 key）；模型从列表里搜，搜不到也能直接手填。Windows、Linux、Android 换其他服务后，“听对方”也交给新服务处理，字幕会比 Ling 晚 1–2 秒。连不上时，设置里会直接提示是 key、模型还是代理问题（代理说明见[设置页](https://cicada.indaloop.app/start/#proxy)）。
 
 ## 系统要求与安装

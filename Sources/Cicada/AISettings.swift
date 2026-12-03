@@ -27,6 +27,7 @@ struct AISettingsView: View {
     private var chatGPTPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             chatGPTCard
+            SettingsCard { hearSection }
             SettingsCard { usage }
             Button { withAnimation(.easeOut(duration: 0.15)) { model.aiModelsOpen.toggle() } } label: {
                 HStack(spacing: 4) {
@@ -126,6 +127,7 @@ struct AISettingsView: View {
     private var servicePage: some View {
         VStack(alignment: .leading, spacing: 14) {
             keyCard
+            SettingsCard { hearSection }
             if model.translationHealth.googleDown { translationCard }
             Text("现在能用的").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                 .padding(.top, 4)
@@ -249,6 +251,7 @@ struct AISettingsView: View {
         if c.notesApart { hosts.append(c.forNotes.base?.host) }
         if c.hasVoices { hosts.append(c.voiceBase?.host) }
         if c.transcribes { hosts.append(c.hearBase?.host) }
+        if settings.aiOmlxRecognize { hosts.append(settings.omlxASRConfig?.base.host) }
         var seen: [String] = []
         for h in hosts.compactMap({ $0 }) where !seen.contains(h) { seen.append(h) }
         if seen.count == 2 { return L("\(seen[0]) 和 \(seen[1])") }
@@ -495,28 +498,48 @@ struct AISettingsView: View {
 
     @ViewBuilder private var hearSection: some View {
         let c = settings.aiConfig
-        let own = settings.aiCustomRecognize
+        let omlx = settings.aiOmlxRecognize
+        let own = !omlx && provider.id == .custom && settings.aiCustomRecognize
         let hearModel = settings.aiCustomHearModel
-        let host = (settings.aiCustomHearBase.isEmpty ? c.base : AIProvider.customBase(settings.aiCustomHearBase))?.host ?? textHost
         let hear = ling.aiCheck.hear
-        HStack(spacing: 10) {
-            Circle().fill(!own ? Palette.ok : hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error)
-                .frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("语音识别").font(.system(size: 13)).foregroundStyle(Palette.ink)
-                Text(own ? L("会议的声音会发到 \(host)；连不上时用本机") : L("更快，不花钱，声音不出这台 Mac"))
-                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        let host = (settings.aiCustomHearBase.isEmpty ? c.base : AIProvider.customBase(settings.aiCustomHearBase))?.host ?? textHost
+
+        let mode = omlx ? "omlx" : own ? "own" : "mac"
+        let options: [(id: String, title: String)] = provider.id == .custom
+            ? [("mac", L("本机")), ("omlx", "oMLX"), ("own", L("自建服务"))]
+            : [("mac", L("本机")), ("omlx", "oMLX")]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Circle().fill(omlx ? Palette.accent : own ? (hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error) : Palette.ok)
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("语音识别").font(.system(size: 13)).foregroundStyle(Palette.ink)
+                    Text(omlx ? L("使用本机 oMLX 转写；翻译仍用上方所选模型")
+                         : own ? L("会议的声音会发到 \(host)；连不上时用本机")
+                         : L("更快，不花钱，声音不出这台 Mac"))
+                        .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Segments(options: options, value: mode) { selected in
+                    settings.aiOmlxRecognize = selected == "omlx"
+                    settings.aiCustomRecognize = selected == "own"
+                    model.applyAIService()
+                }
             }
-            Spacer(minLength: 8)
-            Segments(options: [("mac", L("本机")), ("own", L("自建服务"))], value: own ? "own" : "mac") {
-                settings.aiCustomRecognize = $0 == "own"
-                if $0 == "own" { open.insert("hear") }
-                model.applyAIService()
-            }
-        }
-        .padding(.horizontal, 16).frame(minHeight: 52)
-        if own {
-            VStack(alignment: .leading, spacing: 8) {
+            .frame(minHeight: 42)
+            if omlx {
+                Text("需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。")
+                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
+                CommitField(label: L("模型"), placeholder: "mlx-community/whisper-large-v3-turbo-asr-8bit", value: settings.aiOmlxHearModel) {
+                    settings.aiOmlxHearModel = $0
+                    model.applyAIService()
+                }
+                if settings.aiOmlxHearModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("填上模型才会用它识别。").font(.system(size: 12)).foregroundStyle(Palette.warn)
+                }
+                Text("若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。")
+                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
+            } else if own {
                 Text("需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
                 CommitField(label: L("模型"), placeholder: L("例如 qwen3-asr"), value: hearModel) {
@@ -542,8 +565,8 @@ struct AISettingsView: View {
                     Text(L("听一秒音频 \(String(format: "%.1f", s)) 秒")).font(.system(size: 11)).foregroundStyle(Palette.tertiary)
                 }
             }
-            .padding(.leading, 34).padding(.trailing, 16).padding(.bottom, 14)
         }
+        .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
     // MARK: Translation
@@ -843,7 +866,10 @@ struct AISettingsView: View {
         } else {
             usageRow(L("你自己的声音"), tag: L("只有 Ling"), style: .ling, note: L("换用 Ling 才有"))
         }
-        if Recognition.cloudOnly {
+        if settings.aiOmlxRecognize {
+            usageRow(L("语音识别"), tag: "oMLX", style: .off,
+                     note: L("Whisper 在本机转写；识别后的文字由所选模型翻译"), divider: false)
+        } else if Recognition.cloudOnly {
             if provider.hearsAudio {
                 usageRow(L("语音识别"), tag: on ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: on ? .ok : .off,
                          note: on ? L("识别和翻译一步完成") : later, divider: false)
@@ -916,7 +942,12 @@ struct AISettingsView: View {
 
     private var footnote: String {
         if provider.id == .omlx {
-            return L("整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。")
+            return settings.aiOmlxRecognize
+                ? L("整句翻译、纪要和语音识别都由本机 oMLX 处理；实时字幕的半句译文仍由 Google 翻译。")
+                : L("整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。")
+        }
+        if settings.aiOmlxRecognize {
+            return L("会议语音发送到本机 oMLX 转写；识别后的文字由所选模型翻译。")
         }
         if provider.id == .opencodeGo {
             return L("OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。")

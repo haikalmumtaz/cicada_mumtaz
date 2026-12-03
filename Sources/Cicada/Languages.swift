@@ -17,6 +17,7 @@ let sourceLanguages: [Lang] = [
     .init(name: "Français", locale: "fr-FR", code: "fr"),
     .init(name: "Deutsch", locale: "de-DE", code: "de"),
     .init(name: "Português", locale: "pt-BR", code: "pt"),
+    .init(name: "Bahasa Indonesia", locale: "id-ID", code: "id"),
 ]
 
 let targetLanguages: [Lang] = [

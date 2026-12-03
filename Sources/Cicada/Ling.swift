@@ -156,6 +156,7 @@ final class LingClient: ObservableObject {
     var simulateLocalNetwork = false
     var config: () -> AIConfig = { AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash",
                                             voiceModel: "Ming-3.0-tts-0.5B", voiceBase: AIProvider.ling.base) }
+    var audioTranscriptionConfig: () -> AudioTranscriptionConfig? = { nil }
     var provider: AIProvider { config().provider }
 
     var simulate: Failure?
@@ -193,7 +194,19 @@ final class LingClient: ObservableObject {
     var speaks: Bool { usable && config().hasVoices }
     var clones: Bool { usable && provider.clones }
     var hearsAudio: Bool { usable && provider.hearsAudio }
-    var transcribes: Bool { usable && config().transcribes }
+    var transcribes: Bool { audioTranscriptionConfig() != nil || (usable && config().transcribes) }
+    var hearingServiceName: String? {
+        if let service = audioTranscriptionConfig() { return service.name }
+        let c = config()
+        guard usable, c.provider.hearsAudio || c.transcribes else { return nil }
+        return c.provider.name
+    }
+    var hearingRouteID: String? {
+        if let service = audioTranscriptionConfig() { return service.routeID }
+        let c = config()
+        guard usable, c.provider.hearsAudio || c.transcribes else { return nil }
+        return "\(c.provider.id.rawValue):\(c.hearBase?.absoluteString ?? c.base?.absoluteString ?? ""):\(c.hearModel ?? "audio")"
+    }
     private var noTemplateKwargs: Set<String> = []
     @Published private(set) var notesCatalog: [String] = []
 
@@ -872,24 +885,40 @@ final class LingClient: ObservableObject {
     // MARK: Recognition
 
     func transcribe(_ wav: Data, language: String?, timeout: TimeInterval = 12) async throws -> (text: String, language: String?) {
+        if let service = audioTranscriptionConfig() {
+            return try await transcribe(wav, language: language, service: service, timeout: timeout)
+        }
         guard let key else { throw Failure.noKey }
         let c = config()
         guard let base = c.hearBase, let model = c.hearModel else { throw Failure.noKey }
+        return try await transcribe(wav, language: language,
+                                    service: AudioTranscriptionConfig(provider: c.provider.id, base: base, model: model, key: key),
+                                    timeout: timeout, invalidatesCurrentKey: true)
+    }
+
+    private func transcribe(_ wav: Data, language: String?, service: AudioTranscriptionConfig,
+                            timeout: TimeInterval, invalidatesCurrentKey: Bool = false) async throws -> (text: String, language: String?) {
         let asked = Date()
         await acquire(.translate)
         let queued = Date().timeIntervalSince(asked)
         let started = Date()
-        let call = CallLabel(provider: c.provider.id.rawValue, model: model, role: "heard-them")
-        var req = URLRequest(url: base.appendingPathComponent("audio/transcriptions"))
+        let call = CallLabel(provider: service.provider.rawValue, model: service.model, role: "heard-them")
+        var req = URLRequest(url: service.base.appendingPathComponent("audio/transcriptions"))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         let boundary = "cicada-" + UUID().uuidString
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        var fields = [("model", model), ("temperature", "0")]
+        var fields = [("model", service.model), ("temperature", "0")]
         if let language { fields.append(("language", String(language.prefix { $0 != "-" }))) }
         req.httpBody = Self.multipart(fields: fields, file: wav, boundary: boundary)
         do {
-            let data = try await send(req, key: key, contentType: nil)
+            let key = hideKey ? "" : service.key
+            let data: Data
+            if invalidatesCurrentKey {
+                data = try await send(req, key: key, contentType: nil)
+            } else {
+                data = try await sendTranscription(req, key: key)
+            }
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let text = root["text"] as? String else { throw Failure.parse }
             report(call, .translate, at: started, queued: queued, outcome: "ok", chars: text.count)
@@ -901,6 +930,28 @@ final class LingClient: ObservableObject {
         } catch {
             report(call, .translate, at: started, queued: queued, outcome: "parse")
             throw Failure.parse
+        }
+    }
+
+    private func sendTranscription(_ request: URLRequest, key: String) async throws -> Data {
+        var req = request
+        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch let error as URLError where error.code == .timedOut {
+            throw Failure.timeout
+        } catch {
+            throw Failure.network
+        }
+        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200: return data
+        case 401, 403: throw Failure.invalidKey
+        case 429:
+            lastRetryAfter = Self.retryAfterSeconds((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
+            throw Failure.rateLimited
+        default: throw Failure.http((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
     }
 

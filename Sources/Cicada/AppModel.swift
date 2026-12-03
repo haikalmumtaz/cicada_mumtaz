@@ -241,6 +241,7 @@ final class AppModel: ObservableObject {
         translator.proxyHint = { await ProxyProbe.hint() }
 
         ling.config = { [weak self] in self?.settings.aiConfig ?? AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash") }
+        ling.audioTranscriptionConfig = { [weak self] in self?.settings.omlxASRConfig }
         listen.translator = translator
         roomListen.translator = translator
         roomListen.voiceMic = voiceMic
@@ -1087,7 +1088,7 @@ final class AppModel: ObservableObject {
             guard let id = self?.settings.provider.id, id != .ling else { return "ming" }
             return id.rawValue
         }
-        Recognition.serverPreferred = c.transcribes
+        Recognition.serverPreferred = c.transcribes || settings.omlxASRConfig != nil
         translator.googleOff = c.provider.id == .custom && settings.aiCustomOnly
         ling.reconfigure()
         listen.aiServiceChanged()

@@ -114,6 +114,12 @@ final class AppSettings: ObservableObject {
     @Published var aiCustomRecognize: Bool {
         didSet { save() }
     }
+    @Published var aiOmlxRecognize: Bool {
+        didSet { save() }
+    }
+    @Published var aiOmlxHearModel: String {
+        didSet { save() }
+    }
     @Published var aiCustomNotesOwn: Bool {
         didSet { save() }
     }
@@ -158,6 +164,15 @@ final class AppSettings: ObservableObject {
     }
 
     var textModel: String { aiConfig.textModel }
+
+    var omlxASRConfig: AudioTranscriptionConfig? {
+        guard aiOmlxRecognize,
+              !aiOmlxHearModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let base = AIProvider.omlx.base else { return nil }
+        return AudioTranscriptionConfig(provider: .omlx, base: base,
+                                        model: aiOmlxHearModel.trimmingCharacters(in: .whitespacesAndNewlines),
+                                        key: AIKey.read("omlx") ?? "")
+    }
 
     @Published var showInDock: Bool {
         didSet { save() }
@@ -255,6 +270,8 @@ final class AppSettings: ObservableObject {
         aiCustomHearModel = defaults.string(forKey: "aiCustomHearModel") ?? ""
         aiCustomHearBase = defaults.string(forKey: "aiCustomHearBase") ?? ""
         aiCustomRecognize = defaults.bool(forKey: "aiCustomRecognize")
+        aiOmlxRecognize = defaults.bool(forKey: "aiOmlxRecognize")
+        aiOmlxHearModel = defaults.string(forKey: "aiOmlxHearModel") ?? "mlx-community/whisper-large-v3-turbo-asr-8bit"
         aiCustomOnly = defaults.bool(forKey: "aiCustomOnly")
         aiCustomNotesOwn = defaults.bool(forKey: "aiCustomNotesOwn")
         aiCustomNotesBase = defaults.string(forKey: "aiCustomNotesBase") ?? ""
@@ -318,6 +335,8 @@ final class AppSettings: ObservableObject {
         defaults.set(aiCustomHearModel, forKey: "aiCustomHearModel")
         defaults.set(aiCustomHearBase, forKey: "aiCustomHearBase")
         defaults.set(aiCustomRecognize, forKey: "aiCustomRecognize")
+        defaults.set(aiOmlxRecognize, forKey: "aiOmlxRecognize")
+        defaults.set(aiOmlxHearModel, forKey: "aiOmlxHearModel")
         defaults.set(aiCustomOnly, forKey: "aiCustomOnly")
         defaults.set(aiCustomNotesOwn, forKey: "aiCustomNotesOwn")
         defaults.set(aiCustomNotesBase, forKey: "aiCustomNotesBase")

@@ -11,10 +11,10 @@ import Testing
         #expect(translationCode(forSystemLanguage: id) == code)
     }
 
-    @Test func IndonesianIsAvailableOnlyAsASubtitleTarget() {
+    @Test func IndonesianIsAvailableAsASourceAndSubtitleTarget() {
+        #expect(sourceLanguages.first { $0.code == "id" }?.locale == "id-ID")
         #expect(subtitleTargetLanguages.first { $0.code == "id" }?.name == "Bahasa Indonesia")
         #expect(!targetLanguages.contains { $0.code == "id" })
-        #expect(!sourceLanguages.contains { $0.code == "id" })
         #expect(targetName("id") == "Bahasa Indonesia")
     }
 
@@ -90,6 +90,7 @@ import Testing
     @Test func speakLocaleComesFromMyLanguage() {
         #expect(speakLocale(forLanguage: "zh-TW") == "zh-CN")
         #expect(speakLocale(forLanguage: "ja") == "ja-JP")
+        #expect(speakLocale(forLanguage: "id") == "id-ID")
         #expect(speakLocale(forLanguage: "it") == "en-US")
     }
 
@@ -98,6 +99,7 @@ import Testing
         #expect(locales(likelySourceLanguages(last: nil, systemLanguages: ["zh-Hans-CN"])) == ["zh-CN", "en-US"])
         #expect(locales(likelySourceLanguages(last: nil, systemLanguages: ["zh-Hant-TW", "en-US"])) == ["zh-CN", "en-US"])
         #expect(locales(likelySourceLanguages(last: "ja-JP", systemLanguages: ["fr-FR", "en-GB"])) == ["ja-JP", "fr-FR", "en-US"])
+        #expect(locales(likelySourceLanguages(last: nil, systemLanguages: ["id-ID"])) == ["id-ID", "en-US"])
         #expect(locales(likelySourceLanguages(last: "xx", systemLanguages: ["it-IT"])) == ["en-US"])
     }
 
@@ -110,5 +112,8 @@ import Testing
                                       systemLanguages: ["zh-Hans-CN"]) == en)
         #expect(initialSourceLanguage(candidates: [en], last: nil,
                                       systemLanguages: ["zh-Hans-CN"]) == en)
+        let id = sourceLanguages.first { $0.code == "id" }!
+        #expect(initialSourceLanguage(candidates: [id, en], last: nil,
+                                      systemLanguages: ["id-ID"]) == id)
     }
 }
