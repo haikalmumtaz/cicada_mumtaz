@@ -176,7 +176,7 @@ final class TranslationService {
                 return out
             }
         }
-        if selectedProvider != .chatgptSubscription {
+        if selectedProvider != .chatgptSubscription, selectedProvider != .omlx || kind == .draft {
             if googleOff {
             } else if google.open() {
                 let started = Date()
@@ -318,7 +318,7 @@ final class TranslationService {
         if ling.transcribes {
             let detectLanguage = sourceLanguage == nil && ling.audioTranscriptionConfig() != nil
             let heard = try await ling.transcribe(wav, language: sourceLanguage)
-            return CloudHearing.transcript(heard.text, reported: heard.language, hint: sourceLanguage ?? hint,
+            return CloudHearing.transcript(heard.text, reported: sourceLanguage ?? heard.language, hint: hint,
                                            target: target, seconds: seconds, detectLanguage: detectLanguage)
         }
         guard ling.hearsAudio else { throw LingClient.Failure.noKey }

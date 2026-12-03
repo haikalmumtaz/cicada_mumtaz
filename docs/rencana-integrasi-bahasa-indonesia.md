@@ -1,9 +1,9 @@
 # Rencana Integrasi Bahasa Indonesia untuk Cicada
 
-> **Status:** Implementasi parsial: target subtitle Bahasa Indonesia tersedia di macOS; interpretasi suara keluar dan uji runtime belum dilakukan.
-> **Terakhir diperbarui:** 2 Desember 2026  
-> **Perangkat sasaran:** Mac mini Apple M2 Pro, unified memory 16 GB  
-> **Aplikasi acuan:** [wquguru/cicada](https://github.com/wquguru/cicada) untuk macOS  
+> **Status:** Target subtitle Bahasa Indonesia dan jalur ASR oMLX untuk subtitle serta ucapan keluar sudah diimplementasikan di macOS; uji runtime belum selesai.
+> **Terakhir diperbarui:** 3 Desember 2026
+> **Perangkat sasaran:** Mac mini Apple M2 Pro, unified memory 16 GB
+> **Aplikasi acuan:** [wquguru/cicada](https://github.com/wquguru/cicada) (macOS)
 > **Penanggung jawab:** Pengguna dan asisten pengembang
 
 Dokumen ini adalah rujukan hidup untuk perencanaan, keputusan, hasil uji, dan perkembangan proyek. Temuan dari riset atau kode upstream perlu diverifikasi lagi terhadap versi yang benar-benar digunakan sebelum implementasi.
@@ -11,7 +11,7 @@ Dokumen ini adalah rujukan hidup untuk perencanaan, keputusan, hasil uji, dan pe
 ## Handoff untuk AI agent
 
 - Baca `AGENTS.md` dan instruksi yang berlaku, lalu gunakan dokumen ini untuk pekerjaan integrasi Bahasa Indonesia. Instruksi sistem, pengembang, dan permintaan terbaru pengguna tetap diutamakan; jangan menganggap rencana sebagai izin untuk seluruh tahap.
-- **Status saat ini:** fork sudah di-clone; branch lokal `feat/bahasa-indonesia` dan remote `origin`/`upstream` telah disiapkan. Dokumen ini dan perubahan rujukan di `AGENTS.md` belum tentu sudah di-commit atau di-push; periksa status Git. Belum ada implementasi integrasi atau benchmark yang tercatat.
+- **Status saat ini:** fork sudah di-clone; branch lokal `feat/bahasa-indonesia` dan remote `origin`/`upstream` telah disiapkan. Dokumen ini dan perubahan rujukan di `AGENTS.md` belum tentu sudah di-commit atau di-push; periksa status Git. Periksa status implementasi dan validasi terbaru di checklist dan log; benchmark belum dilakukan.
 - Mulai dari permintaan pengguna saat ini: periksa kode, status Git, dan hasil yang relevan sebelum bertindak. Langkah lanjutan yang direncanakan adalah inventaris macOS, oMLX, model, dan versi Cicada; jangan menganggapnya sudah diperiksa.
 - Minta persetujuan sebelum menginstal atau mengunduh model/dependensi, mengubah konfigurasi sistem atau layanan, mengirim audio/teks ke layanan eksternal, atau menimbulkan biaya. Perubahan kode dan langkah lain mengikuti cakupan permintaan terbaru pengguna; jangan melakukan commit, push, atau deploy tanpa permintaan eksplisit.
 - `origin` adalah fork **publik**. Jangan menaruh API key, rekaman, transkrip sensitif, atau data pribadi di repo, log, atau contoh. Jangan beralih ke cloud secara diam-diam.
@@ -225,7 +225,7 @@ Lakukan panggilan percobaan dengan peserta kedua yang dapat memastikan bahwa sua
 
 - [ ] Setujui interaksi awal push-to-talk atau alternatif sebelum implementasi.
 - [x] Tambahkan pilihan sumber Indonesia dan hubungkan jalur ASR yang dipilih ke penerjemah tanpa mengubah target keluaran suara.
-- [ ] Integrasikan interpretasi Indonesia → Inggris dan keluaran suara Cicada/BlackHole.
+- [x] Hubungkan ASR oMLX pada ucapan keluar ke penerjemah dan keluaran suara Cicada/BlackHole; validasi end-to-end masih tertunda.
 - [x] Tambahkan pemetaan bahasa Whisper serta tes unit untuk bahasa dan request multipart ASR; eksekusi tes masih menunggu toolchain SwiftPM.
 - [ ] Uji meeting nyata dengan peserta kedua.
 
@@ -272,6 +272,7 @@ Perhatikan lisensi [Apache-2.0 Cicada](https://github.com/wquguru/cicada/blob/ma
 | 2026-12-02 | Tambahkan Bahasa Indonesia sebagai target subtitle macOS. | Pilihan `id` muncul pada pengaturan subtitle, menu utama, dan onboarding; tetap terpisah dari target suara dan bahasa sumber. Pemetaan system locale `id-ID` ditambahkan ke tes. `swiftc -frontend -parse`, `scripts/check-agents.py`, dan pemeriksaan komentar lulus. Uji runtime terjemahan belum dilakukan; `scripts/test.sh --filter LanguageTests` dan `scripts/lint.py` terhenti pada error manifest SwiftPM, bukan kegagalan tes kode. Interpretasi Indonesia → Inggris menunggu pemilihan backend ASR serta persetujuan interaksi/provider. |
 | 2026-12-03 | Tambahkan Bahasa Indonesia sebagai sumber dan sediakan ASR oMLX yang terpisah dari provider penerjemah. | Pilihan sumber `id-ID`, pemetaan label bahasa Whisper, pengaturan model oMLX, dan request multipart ke `localhost:8000/v1/audio/transcriptions` ditambahkan beserta tes unit. Teks hasil ASR diteruskan ke provider penerjemah yang sedang dipilih. Endpoint/model belum diuji terhadap server oMLX yang berjalan; hasil tes/build SwiftPM masih terhalang toolchain yang tidak menerima `swiftLanguageModes: [.v5]`. |
 | 2026-12-03 | Review jalur ASR dan fallback lokal. | Mode otomatis tidak lagi memaksa bahasa dari segmen sebelumnya. Rate limit ASR berlaku pada antrean server ASR, dan fallback Mac kembali memeriksa status Dictation. Endpoint lokal `/v1/models` merespons HTTP 401 tanpa key; transkripsi nyata belum diverifikasi. |
+| 2026-12-03 | Perbaiki hasil audit lima commit dan sambungkan ASR oMLX ke ucapan keluar. | Saat oMLX ASR dipilih, ucapan direkam lokal dan ditranskripsikan setelah frasa selesai tanpa meminta model Apple atau mengirim audio ke Ming. Hasil teks melalui penerjemah dan jalur suara yang ada; jika ASR atau terjemahan gagal, tidak ada suara yang dikirim. Jika oMLX dipilih sebagai penerjemah, Google hanya digunakan untuk subtitle parsial. Uji dengan server terautentikasi dan peserta kedua masih diperlukan. |
 
 ### Cara memperbarui dokumen
 

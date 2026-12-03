@@ -62,7 +62,7 @@ final class ListenEngine {
     private struct CloudSession {
         var replaced: (lang: Lang?, confirmed: Bool)
         let awaiting: Lang?
-        let via: (provider: AIProvider.Kind?, route: String?)
+        let route: String?
         var lang: Lang?
         var failures = 0
     }
@@ -1007,7 +1007,7 @@ final class ListenEngine {
             Task { await old.cancel() }
         }
         cloud = CloudSession(replaced: replaced, awaiting: awaiting,
-                             via: (translator.ling.provider.id, translator.ling.hearingRouteID))
+                             route: translator.ling.hearingRouteID)
         unconfirmed = []
         segments.removeAll()
         volatileText = ""
@@ -1065,8 +1065,9 @@ final class ListenEngine {
         setStatus(L("\(cloudService ?? "AI") 在听"))
     }
 
-    func stopCloud() {
+    func stopCloud(useMacForMeeting: Bool = false) {
         guard let back = cloud?.replaced, !Recognition.cloudOnly else { return }
+        if useMacForMeeting, Recognition.serverPreferred { serverFellBack = true }
         let lang = back.lang ?? activeLang
         debugLog("cloud: off, back to \(lang?.locale ?? "nothing")")
         cloud = nil
@@ -1081,13 +1082,17 @@ final class ListenEngine {
     func aiServiceChanged() {
         candidates = serverHears || Recognition.cloudOnly
             ? sourceLanguages : sourceLanguages.filter { installedLocales.contains($0.locale) }
-        guard let via = cloud?.via else { return }
-        let provider = translator?.ling.provider.id
-        let route = translator?.ling.hearingRouteID
-        guard provider == via.provider, route == via.route else {
-            debugLog("cloud: the AI service changed (\(via.provider?.rawValue ?? "?") → \(provider?.rawValue ?? "?")), back to this Mac")
-            stopCloud()
+        guard let previous = cloud else {
+            if serverHears { startCloud() }
             return
+        }
+        let route = translator?.ling.hearingRouteID
+        guard route != previous.route else { return }
+        if route != nil, serverHears || Recognition.cloudOnly {
+            cloud = nil
+            startCloud()
+        } else {
+            stopCloud()
         }
     }
 

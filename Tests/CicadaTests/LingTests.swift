@@ -354,6 +354,19 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         #expect(LingStub.sent.first?.userAgent?.hasPrefix("Cicada/") == true)
     }
 
+    @Test func openCodeGoDoesNotPassWhenOnlyTheCatalogWorks() async {
+        let ling = client()
+        #expect(AIKey.save("go-secret-key", "opencodeGo"))
+        ling.config = { AIConfig(provider: .opencodeGo, base: AIProvider.opencodeGo.base, textModel: "qwen3.8-flash") }
+        LingStub.reset(200, #"{"data":[{"id":"qwen3.8-flash"}]}"#)
+        LingStub.respond = { body in body["model"] == nil ? LingStub.reply : (403, "{}") }
+
+        await ling.check()
+
+        #expect(LingStub.sent.contains { $0.path == "/inference/go/openai/v1/chat/completions" })
+        #expect(!ling.aiCheck.passed)
+    }
+
     @Test func omlxLoadsCatalogAndTranslatesWithoutAnApiKey() async throws {
         let ling = omlxClient()
         LingStub.reset(200, "")
@@ -692,6 +705,23 @@ final class LingStub: URLProtocol, @unchecked Sendable {
             try parser.consume("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}")
             try parser.consume("")
         }
+    }
+
+    @Test func omlxOnlyUsesGoogleForDraftTranslations() async {
+        let ling = omlxClient()
+        ling.simulate = .rateLimited
+        let translator = TranslationService(ling: ling)
+        var googleCalls = 0
+        translator.googleTranslate = { _, _, _ in googleCalls += 1; return "Draft translation" }
+        translator.appleTranslate = { _, _, _ in nil }
+
+        for kind in [TranslationService.Kind.sentence, .file, .speak] {
+            let result = await translator.translate("Halo.", source: "id", target: "en", kind: kind)
+            #expect(result == nil)
+        }
+        #expect(googleCalls == 0)
+        _ = await translator.translate("Halo.", source: "id", target: "en", kind: .draft)
+        #expect(googleCalls == 1)
     }
 
     @Test func chatGPTQuotaFailureDoesNotSendTextToGoogle() async throws {

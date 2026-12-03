@@ -291,6 +291,10 @@ final class AppModel: ObservableObject {
         speak.translate = { [weak self] text, from, to, trace in
             await self?.listen.translate(text, source: from, target: to, kind: .speak, trace: trace)
         }
+        speak.transcribeLocally = { [weak self] wav, language, service in
+            guard let self else { throw CancellationError() }
+            return try await self.ling.transcribe(wav, language: language, service: service).text
+        }
         speak.interpret = { [weak self] wav, from, to, trace in
             await self?.translator.interpret(wav: wav, source: from, target: to, trace: trace)
         }
@@ -392,7 +396,7 @@ final class AppModel: ObservableObject {
     func pickLanguage(_ lang: Lang) { listen.pickLanguage(lang) }
     func retryModel() { listen.retryModel() }
     func startCloud() { listen.startCloud(); refresh() }
-    func stopCloud() { listen.stopCloud(); refresh() }
+    func stopCloud() { listen.stopCloud(useMacForMeeting: true); refresh() }
     func declineCloud() {
         debugLog("cloud: offer declined")
         cloudDeclined = true
@@ -1094,6 +1098,12 @@ final class AppModel: ObservableObject {
         listen.aiServiceChanged()
         roomListen.aiServiceChanged()
         applyVoice()
+        if settings.speakEnabled {
+            Task {
+                await speak.prepare()
+                speak.refreshHandsFree()
+            }
+        }
     }
 
     func setVoice(_ id: String, for language: String) {

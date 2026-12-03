@@ -260,14 +260,18 @@ final class ChatGPTSubscription {
         }
         do { state = try ChatGPTCredentialStore.load() }
         catch { throw ChatGPTOAuthError.storage }
-        guard let index = state.accounts.firstIndex(where: { $0.subject == subject }) else { return true }
-        let account = state.accounts[index]
+        guard let account = state.accounts.first(where: { $0.subject == subject }) else { return true }
         let revoked: Bool
         if let refreshToken = account.refreshToken {
             revoked = (try? await revoke(refreshToken, clientID: account.clientID)) == true
         } else {
             revoked = account.accessToken == nil
         }
+        do { state = try ChatGPTCredentialStore.load() }
+        catch { throw ChatGPTOAuthError.storage }
+        guard let index = state.accounts.firstIndex(where: { $0.subject == subject }),
+              state.accounts[index].refreshToken == account.refreshToken,
+              state.accounts[index].accessToken == account.accessToken else { return revoked }
         state.accounts[index].idToken = nil
         state.accounts[index].accessToken = nil
         state.accounts[index].refreshToken = nil

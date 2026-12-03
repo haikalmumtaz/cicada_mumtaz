@@ -74,6 +74,7 @@ final class SpeakEngine {
     var onStatus: ((String) -> Void)?
     var onNotice: ((String) -> Void)?
     var translate: ((_ text: String, _ from: String, _ to: String, _ trace: TranslateTrace) async -> String?)?
+    var transcribeLocally: ((_ wav: Data, _ language: String, _ service: AudioTranscriptionConfig) async throws -> String)?
     var interpret: ((_ wav: Data, _ from: String, _ to: String, _ trace: TranslateTrace) async -> (original: String, translation: String)?)?
     var onTiming: ((SentenceTiming) -> Void)?
     var onLatency: ((Double) -> Void)?
@@ -165,7 +166,7 @@ final class SpeakEngine {
     private nonisolated static let lookback = 0.8
 
     func refreshHandsFree() {
-        let want = handsFree && settings.speakEnabled && echoCancel && analyzerFormat != nil ? echoInput : nil
+        let want = handsFree && settings.speakEnabled && echoCancel && inputFormat != nil ? echoInput : nil
         if let d = handsFreeInput, want != d || !voiceMic.serves("handsfree", input: d) { stopHandsFree() }
         if handsFree, handsFreeTimer == nil {
             handsFreeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -255,7 +256,7 @@ final class SpeakEngine {
 
     private func nextSegment() {
         guard phase == .idle || phase == .speaking, !segments.isEmpty else { return }
-        guard let format = analyzerFormat, let input = beginUtterance() else {
+        guard let input = beginUtterance() else {
             debugLog("hands-free: transcriber not ready, sentence dropped")
             segments.removeFirst()
             return
@@ -267,7 +268,7 @@ final class SpeakEngine {
         phase = .listening
         let conv = PCMConverter()
         for buf in s.buffers {
-            guard let c = conv.convert(buf, to: format) else { continue }
+            guard let c = conv.convert(buf, to: input.format) else { continue }
             input.append(c)
             micQueue.sync { keepForMing(c) }
         }
@@ -317,7 +318,13 @@ final class SpeakEngine {
 
     // MARK: Transcriber
 
+    private var inputFormat: AVAudioFormat? {
+        if settings.aiOmlxRecognize { return settings.omlxASRConfig == nil ? nil : Self.pressFormat }
+        return analyzerLocale == settings.speakFromLang.locale ? analyzerFormat : nil
+    }
+
     func prepare() async {
+        guard !settings.aiOmlxRecognize else { return }
         let lang = settings.speakFromLang
         guard analyzerLocale != lang.locale || analyzerFormat == nil else { return }
         do {
@@ -346,12 +353,25 @@ final class SpeakEngine {
         analyzerLocale = ""
     }
 
-    private var utterance: (input: RecognitionStream, text: Task<String, Never>)?
+    private final class CaptureOnly: RecognitionStream, @unchecked Sendable {
+        let format: AVAudioFormat
+        let results = AsyncThrowingStream<Recognition.Piece, Error> { $0.finish() }
+
+        init(format: AVAudioFormat) { self.format = format }
+        func append(_ buffer: AVAudioPCMBuffer) {}
+        func finalize(through seconds: Double) async throws {}
+        func finish() async {}
+        func cancel() async {}
+    }
+
+    private var utterance: (input: RecognitionStream, text: Task<String, Never>, service: AudioTranscriptionConfig?, from: String)?
 
     private func beginUtterance() -> RecognitionStream? {
-        guard let format = analyzerFormat else { return nil }
+        guard let format = inputFormat else { return nil }
         let lang = settings.speakFromLang
-        let stream = Recognition.startNow(lang.locale, drafts: true, format: format)
+        let service = settings.omlxASRConfig
+        let stream: RecognitionStream = service == nil
+            ? Recognition.startNow(lang.locale, drafts: true, format: format) : CaptureOnly(format: format)
         finals = []
         volatile = ""
         micQueue.sync { pressSamples = []; pressConverter = PCMConverter() }
@@ -363,7 +383,7 @@ final class SpeakEngine {
             }
             return self?.currentText ?? ""
         }
-        utterance = (stream, task)
+        utterance = (stream, task, service, lang.code)
         return stream
     }
 
@@ -395,7 +415,7 @@ final class SpeakEngine {
             if settings.listensToRoom { onNotice?(L("同声传译是给线上会议用的")); return }
             if outputDevice() == nil { onNotice?(L("还没装虚拟麦克风，线上的人听不到你")); return }
         }
-        guard let format = analyzerFormat, let input = beginUtterance() else {
+        guard let input = beginUtterance() else {
             Task { await prepare() }
             onNotice?(L("语音识别仍在准备中，请再按一次"))
             return
@@ -405,7 +425,7 @@ final class SpeakEngine {
         pressHandsFree = false
         phase = .listening
         onLive?(.listening, "", "")
-        startMic(format: format, input: input)
+        startMic(format: input.format, input: input)
     }
 
     func pressCancelled() {
@@ -446,7 +466,7 @@ final class SpeakEngine {
 
     @discardableResult
     func speakBuffers(_ buffers: [AVAudioPCMBuffer]) async -> Bool {
-        guard phase == .idle || phase == .speaking, let format = analyzerFormat, let input = beginUtterance() else {
+        guard phase == .idle || phase == .speaking, let input = beginUtterance() else {
             debugLog("speakBuffers: not ready")
             return false
         }
@@ -456,7 +476,7 @@ final class SpeakEngine {
         onLive?(.listening, "", "")
         let conv = PCMConverter()
         for buf in buffers {
-            if let c = conv.convert(buf, to: format) {
+            if let c = conv.convert(buf, to: input.format) {
                 input.append(c)
                 micQueue.sync { keepForMing(c) }
             }
@@ -612,14 +632,14 @@ final class SpeakEngine {
             return
         }
         probe?.pressWAV = wav
-        let from = settings.speakFromLang.code
+        let from = u.from
         let to = targetCode
         let trace = TranslateTrace()
         let route = route?(to) ?? .system(nil)
         if case .stream = route, let device = outputDevice() { configureOutput(format: Self.streamFormat, device: device); try? out.start() }
         let interpret = self.interpret
         let startMing = { Task { () -> (original: String, translation: String)? in
-            guard let wav, let interpret else { return nil }
+            guard u.service == nil, let wav, let interpret else { return nil }
             return await interpret(wav, from, to, trace)
         } }
         let early = quiet ? nil : startMing()
@@ -635,6 +655,18 @@ final class SpeakEngine {
                     return
                 }
                 debugLog("speak: quiet press, but the on-device recognizer heard \(text.count) chars: sending")
+            }
+            if let service = u.service {
+                do {
+                    guard let wav, let transcribeLocally else { throw LingClient.Failure.noKey }
+                    text = try await transcribeLocally(wav, from, service)
+                } catch {
+                    debugLog("speak: local transcription failed: \(error)")
+                    phase = .idle
+                    onLive?(.idle, "", L("没听清你说的，没有说出去"))
+                    probe?.finish()
+                    return
+                }
             }
             if !text.isEmpty { onLive?(.translating, text, "") }
             let heard = await (early ?? startMing()).value
@@ -655,7 +687,7 @@ final class SpeakEngine {
             guard !text.isEmpty, !PressSpeech.filler(text) else {
                 if !text.isEmpty { debugLog("speak: only a filler heard, nothing sent") }
                 phase = .idle
-                onLive?(.idle, "", "")
+                onLive?(.idle, "", u.service != nil ? L("没听清你说的，没有说出去") : "")
                 probe?.finish()
                 return
             }

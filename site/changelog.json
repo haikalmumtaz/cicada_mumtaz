@@ -28,7 +28,7 @@
           "mac"
         ],
         "title": "新增 Bahasa Indonesia 源语言和独立的 oMLX 语音识别。",
-        "text": "可将 Bahasa Indonesia 设为语音识别源语言，并在 AI 服务设置中独立于翻译模型选择本机 oMLX 和 Whisper 等 AUDIO_STT 模型。会议音频发送到 localhost:8000 转写，识别文本再交给当前所选翻译服务；实际可用性取决于 ASR 模型和运行中的 oMLX 服务。"
+        "text": "可将 Bahasa Indonesia 设为语音识别源语言，并在 AI 服务设置中独立于翻译模型选择本机 oMLX 和 Whisper 等 AUDIO_STT 模型。听会和对外同传的音频都可在 localhost:8000 转写，识别文本再交给当前所选翻译服务。对外同传只将译文语音送入虚拟麦克风；若 oMLX 负责翻译，Google 仅用于字幕的半句译文。实际可用性取决于 ASR 模型和运行中的 oMLX 服务。"
       }
     ]
   },

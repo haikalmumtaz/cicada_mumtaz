@@ -142,7 +142,7 @@ Mac에서는 개인 OpenCode Go API key를 입력하고 Go 모델을 선택해 �
 
 Apple silicon과 macOS 15 이상을 사용하는 Mac에서는 로컬 oMLX 모델도 선택할 수 있습니다. oMLX의 OpenAI 호환 서버를 시작하면(기본 주소 `http://localhost:8000/v1/`), Cicada가 모델 목록을 가져옵니다. 서버 인증을 켜지 않았다면 API key를 비워 둬도 됩니다. 문장 전체 번역과 실시간 회의록은 Mac의 oMLX에서 처리되며, 실시간 자막의 문장 중간 번역에는 계속 Google 번역을 사용합니다.
 
-음성 인식에서도 번역 서비스와 별도로 oMLX를 선택할 수 있습니다. **설정 › AI 서비스 › 음성 인식**에서 **oMLX**를 선택하고, `http://localhost:8000`에서 로컬 서버를 실행한 뒤 `AUDIO_STT` 모델(예: `mlx-community/whisper-large-v3-turbo-asr-8bit`)을 로드하고 모델 ID를 입력하세요. 회의 음성은 `http://localhost:8000/v1/audio/transcriptions`로 전송되어 텍스트로 변환되고, 인식된 텍스트는 현재 선택한 번역 서비스로 전달됩니다. 인도네시아어를 지원하는 ASR 모델을 사용할 때 원본 언어로 **Bahasa Indonesia**를 선택할 수 있습니다. oMLX에서 API key 인증을 켠 경우 저장된 oMLX key를 재사용하며, 인증을 사용하지 않으면 key가 필요하지 않습니다.
+음성 인식에서도 번역 서비스와 별도로 oMLX를 선택할 수 있습니다. **설정 › AI 서비스 › 음성 인식**에서 **oMLX**를 선택하고, `http://localhost:8000`에서 로컬 서버를 실행한 뒤 `AUDIO_STT` 모델(예: `mlx-community/whisper-large-v3-turbo-asr-8bit`)을 로드하고 모델 ID를 입력하세요. 회의 음성은 `http://localhost:8000/v1/audio/transcriptions`로 전송되어 텍스트로 변환되고, 인식된 텍스트는 현재 선택한 번역 서비스로 전달됩니다. 인도네시아어를 지원하는 ASR 모델을 사용할 때 원본 언어로 **Bahasa Indonesia**를 선택할 수 있습니다. 내 말을 통역하려면 말하는 언어를 **Bahasa Indonesia**, 출력 언어를 영어로 설정하세요. 발화가 끝나면 oMLX가 텍스트로 변환하고 Cicada는 번역된 음성만 가상 마이크로 보냅니다. oMLX에서 API key 인증을 켠 경우 저장된 oMLX key를 재사용하며, 인증을 사용하지 않으면 key가 필요하지 않습니다.
 
 서비스를 바꿔도 실시간 회의록과 문장 번역은 그대로 쓸 수 있으며, OpenRouter와 ZenMux에서는 Gemini의 자연스러운 음성으로 동시통역도 쓸 수 있습니다. 원스텝 음성 번역과 목소리 복제는 Ling만 지원합니다. 자체 서비스를 쓸 때는 회의록과 화자 구분만 더 강한 모델로 바꾸거나 다른 서비스(별도 주소와 키 입력)에 연결할 수 있으며, 모델은 목록에서 검색하거나 목록에 없으면 직접 입력할 수 있습니다. Windows, Linux, Android에서 다른 서비스로 바꾸면 "상대방 듣기"도 새 서비스가 처리하며 자막이 Ling보다 1~2초 늦습니다. 연결되지 않을 때는 키, 모델, 프록시 중 어디에 문제가 있는지 설정에서 바로 알려 줍니다(프록시 설명은 [설정 페이지](https://cicada.indaloop.app/ko/start/#proxy) 참고).
 
