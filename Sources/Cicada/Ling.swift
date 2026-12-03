@@ -899,7 +899,8 @@ final class LingClient: ObservableObject {
     private func transcribe(_ wav: Data, language: String?, service: AudioTranscriptionConfig,
                             timeout: TimeInterval, invalidatesCurrentKey: Bool = false) async throws -> (text: String, language: String?) {
         let asked = Date()
-        await acquire(.translate)
+        let transcriptionGate = gate(service.base)
+        await acquire(.translate, gate: transcriptionGate)
         let queued = Date().timeIntervalSince(asked)
         let started = Date()
         let call = CallLabel(provider: service.provider.rawValue, model: service.model, role: "heard-them")
@@ -925,7 +926,7 @@ final class LingClient: ObservableObject {
             return (text.trimmingCharacters(in: .whitespacesAndNewlines), root["language"] as? String)
         } catch let failure as Failure {
             report(call, .translate, at: started, queued: queued, outcome: Self.name(failure))
-            if failure == .rateLimited { _ = rateLimited(1, retryAfter: lastRetryAfter, gate: gate()) }
+            if failure == .rateLimited { _ = rateLimited(1, retryAfter: lastRetryAfter, gate: transcriptionGate) }
             throw failure
         } catch {
             report(call, .translate, at: started, queued: queued, outcome: "parse")

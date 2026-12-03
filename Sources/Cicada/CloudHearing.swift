@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NaturalLanguage
 
 struct CloudHeard: Equatable, Sendable {
     var lang: String
@@ -65,7 +66,8 @@ enum CloudHearing {
         return CloudHeard(lang: code, original: o, translation: t)
     }
 
-    static func transcript(_ text: String, reported: String?, hint: String?, target: String, seconds: Double) -> CloudHeard? {
+    static func transcript(_ text: String, reported: String?, hint: String?, target: String, seconds: Double,
+                           detectLanguage: Bool = false) -> CloudHeard? {
         let o = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !o.isEmpty, o.contains(where: { $0.isLetter || $0.isNumber }), !isNoise(o, seconds: seconds) else { return nil }
         let names = ["chinese": "zh-CN", "mandarin": "zh-CN", "cantonese": "zh-CN", "english": "en", "japanese": "ja",
@@ -76,6 +78,9 @@ enum CloudHearing {
             code = named
         } else if let reported, !reported.isEmpty, normalize(reported, fallback: "") != "" {
             code = normalize(reported, fallback: "")
+        } else if detectLanguage, let detected = NLLanguageRecognizer.dominantLanguage(for: o),
+                  let supported = sourceLanguages.first(where: { $0.code == normalize(detected.rawValue, fallback: "") }) {
+            code = supported.code
         } else {
             let scalars = o.unicodeScalars
             if scalars.contains(where: { (0x3040...0x30FF).contains($0.value) }) { code = "ja" }

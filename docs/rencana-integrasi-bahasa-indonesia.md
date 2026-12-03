@@ -208,7 +208,7 @@ Lakukan panggilan percobaan dengan peserta kedua yang dapat memastikan bahwa sua
 
 - [ ] Uji jalur subtitle bawaan dan kemungkinan target melalui bahasa sistem, jika disetujui.
 - [x] Tambahkan pilihan target Indonesia khusus subtitle tanpa menambahkannya ke target keluaran suara.
-- [x] Tambahkan Bahasa Indonesia sebagai bahasa sumber untuk jalur pengenalan yang mendukungnya; pemetaan locale dan pilihan bahasa diuji lewat tes unit.
+- [x] Tambahkan Bahasa Indonesia sebagai bahasa sumber untuk jalur pengenalan yang mendukungnya; tes unit untuk pemetaan locale dan pilihan bahasa telah ditambahkan.
 - [ ] Ukur kualitas dan jeda subtitle Inggris → Indonesia serta fallback terjemahan.
 - [ ] Catat apakah jalur penerjemahan lokal/online dan data yang dibagikan.
 
@@ -271,6 +271,7 @@ Perhatikan lisensi [Apache-2.0 Cicada](https://github.com/wquguru/cicada/blob/ma
 | 2026-12-02 | Inventaris lokal hanya-baca dan pemeriksaan repository. | macOS 27.2.1, arm64, RAM 16 GiB, oMLX 0.8.2, HEAD `c85cab9` tanpa tag tepat. Model oMLX belum diperiksa; Toolchain aktif berasal dari Command Line Tools (`xcodebuild` tidak tersedia melalui `xcode-select`), sehingga perintah tes/build SwiftPM gagal membaca `swiftLanguageModes` pada `Package.swift`. |
 | 2026-12-02 | Tambahkan Bahasa Indonesia sebagai target subtitle macOS. | Pilihan `id` muncul pada pengaturan subtitle, menu utama, dan onboarding; tetap terpisah dari target suara dan bahasa sumber. Pemetaan system locale `id-ID` ditambahkan ke tes. `swiftc -frontend -parse`, `scripts/check-agents.py`, dan pemeriksaan komentar lulus. Uji runtime terjemahan belum dilakukan; `scripts/test.sh --filter LanguageTests` dan `scripts/lint.py` terhenti pada error manifest SwiftPM, bukan kegagalan tes kode. Interpretasi Indonesia → Inggris menunggu pemilihan backend ASR serta persetujuan interaksi/provider. |
 | 2026-12-03 | Tambahkan Bahasa Indonesia sebagai sumber dan sediakan ASR oMLX yang terpisah dari provider penerjemah. | Pilihan sumber `id-ID`, pemetaan label bahasa Whisper, pengaturan model oMLX, dan request multipart ke `localhost:8000/v1/audio/transcriptions` ditambahkan beserta tes unit. Teks hasil ASR diteruskan ke provider penerjemah yang sedang dipilih. Endpoint/model belum diuji terhadap server oMLX yang berjalan; hasil tes/build SwiftPM masih terhalang toolchain yang tidak menerima `swiftLanguageModes: [.v5]`. |
+| 2026-12-03 | Review jalur ASR dan fallback lokal. | Mode otomatis tidak lagi memaksa bahasa dari segmen sebelumnya. Rate limit ASR berlaku pada antrean server ASR, dan fallback Mac kembali memeriksa status Dictation. Endpoint lokal `/v1/models` merespons HTTP 401 tanpa key; transkripsi nyata belum diverifikasi. |
 
 ### Cara memperbarui dokumen
 

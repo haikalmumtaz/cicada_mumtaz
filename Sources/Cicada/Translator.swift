@@ -314,10 +314,12 @@ final class TranslationService {
     }
 
     func hear(wav: Data, seconds: Double, target: String, hint: String?,
-              priority: LingClient.Priority = .translate) async throws -> CloudHeard? {
+              sourceLanguage: String? = nil, priority: LingClient.Priority = .translate) async throws -> CloudHeard? {
         if ling.transcribes {
-            let heard = try await ling.transcribe(wav, language: hint)
-            return CloudHearing.transcript(heard.text, reported: heard.language, hint: hint, target: target, seconds: seconds)
+            let detectLanguage = sourceLanguage == nil && ling.audioTranscriptionConfig() != nil
+            let heard = try await ling.transcribe(wav, language: sourceLanguage)
+            return CloudHearing.transcript(heard.text, reported: heard.language, hint: sourceLanguage ?? hint,
+                                           target: target, seconds: seconds, detectLanguage: detectLanguage)
         }
         guard ling.hearsAudio else { throw LingClient.Failure.noKey }
         let reply = try await ling.chat(content: CloudHearing.prompt(target: target, hint: hint, names: glossary()),

@@ -1024,11 +1024,15 @@ final class ListenEngine {
             do {
                 let heard: CloudHeard?
                 do {
-                    heard = try await translator.hear(wav: wav, seconds: seconds, target: self.resolvedTarget, hint: self.cloudHint)
+                    heard = try await translator.hear(wav: wav, seconds: seconds, target: self.resolvedTarget,
+                                                      hint: self.cloudHint, sourceLanguage: self.fixedSourceCode)
                 } catch LingClient.Failure.rateLimited where translator.ling.transcribes {
                     try await Task.sleep(for: .seconds(1))
-                    heard = try await translator.hear(wav: wav, seconds: seconds, target: self.resolvedTarget, hint: self.cloudHint)
+                    guard gen == self.generation else { return nil }
+                    heard = try await translator.hear(wav: wav, seconds: seconds, target: self.resolvedTarget,
+                                                      hint: self.cloudHint, sourceLanguage: self.fixedSourceCode)
                 }
+                guard gen == self.generation else { return nil }
                 if (self.cloud?.failures ?? 0) >= 3 { self.setStatus(L("\(self.cloudService ?? "AI") 在听")) }
                 self.cloud?.failures = 0
                 return heard
@@ -1088,8 +1092,13 @@ final class ListenEngine {
     }
 
 
-    private var cloudHint: String? {
+    private var fixedSourceCode: String? {
         if case .fixed(let lang) = sourceMode { return lang.code }
+        return nil
+    }
+
+    private var cloudHint: String? {
+        if let fixedSourceCode { return fixedSourceCode }
         guard let cloud else { return nil }
         return cloud.lang?.code ?? (cloud.replaced.confirmed ? cloud.replaced.lang?.code : nil)
     }

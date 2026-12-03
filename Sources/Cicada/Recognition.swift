@@ -90,7 +90,7 @@ enum Recognition {
     }
 
     static var dictationEnabled: Bool {
-        guard legacy, !serverPreferred else { return true }
+        guard legacy else { return true }
         let domain = "com.apple.assistant.support" as CFString
         func on(_ key: String) -> Bool {
             (CFPreferencesCopyAppValue(key as CFString, domain) as? NSNumber)?.boolValue ?? false
