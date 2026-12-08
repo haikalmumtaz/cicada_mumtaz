@@ -13,6 +13,7 @@ final class SpeakProbe {
     var translation: String?
     var translatedAt: Date?
     var via = ""
+    var fallbacks: [String] = []
     var from = ""
     var to = ""
     var firstAudioAt: Date?
@@ -147,6 +148,7 @@ struct SpeakTestResult {
     var from = ""
     var to = ""
     var via = ""
+    var fallbacks: [String] = []
     var voice = ""
     var outputName = ""
     var outputIsVirtualMic = true
@@ -184,6 +186,7 @@ struct SpeakTestResult {
         ]
         if case .score(let v, _) = meaning { lines.append("meaning: \(v)/100") }
         if let micPeakDB { lines.append("mic peak: \(String(format: "%.0f", micPeakDB)) dB") }
+        if !fallbacks.isEmpty { lines.append("translation failures: \(fallbacks.joined(separator: ", "))") }
         return lines.joined(separator: "\n")
     }
 }
@@ -350,6 +353,7 @@ final class SpeakTester: ObservableObject {
         r.from = p.from.isEmpty ? settings.speakFromLang.code : p.from
         r.to = p.to.isEmpty ? speak.targetCode : p.to
         r.via = p.via
+        r.fallbacks = p.fallbacks
         r.voice = p.voice
         if let d = p.device {
             r.outputName = d.name
@@ -395,11 +399,13 @@ final class SpeakTester: ObservableObject {
             r.problem = L("麦克风几乎没收到声音：检查系统设置里的输入设备")
         } else if p.text.isEmpty {
             r.broken = .recognize
-            r.problem = Recognition.cloudOnly && !ling.hearsAudio ? L("请先在设置 › AI 服务里填入 Ling key")
+            r.problem = Recognition.cloudOnly && ling.hearingServiceName == nil ? L("请在设置 › AI 服务中配置语音识别")
                 : L("没听出说了什么：靠近麦克风再说一次")
         } else if p.translation == nil {
             r.broken = .translate
-            r.problem = L("翻译没有成功：检查网络，或稍后再试")
+            r.problem = ling.provider.id == .chatgptSubscription && !ling.usable
+                ? L("请先在 AI 服务中登录并授权 ChatGPT")
+                : L("翻译没有成功：检查 AI 服务设置，或稍后再试")
         } else if p.firstAudioAt == nil {
             r.broken = .voice
             r.problem = L("没有合成出声音：换一个声音再试")

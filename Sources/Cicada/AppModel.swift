@@ -266,8 +266,7 @@ final class AppModel: ObservableObject {
                 return try await self.translator.hear(wav: wav, seconds: seconds, target: self.settings.resolvedTarget(source: hint),
                                                       hint: hint, priority: .notes)
             } catch {
-                debugLog("import: hear failed: \(error)")
-                self.importer.hearFailures += 1
+                debugLog("speech recognition failed: \(error)")
                 return nil
             }
         }
@@ -291,6 +290,7 @@ final class AppModel: ObservableObject {
         speak.translate = { [weak self] text, from, to, trace in
             await self?.listen.translate(text, source: from, target: to, kind: .speak, trace: trace)
         }
+        speak.transcriptionService = { [weak self] in self?.ling.standaloneTranscription }
         speak.transcribeLocally = { [weak self] wav, language, service in
             guard let self else { throw CancellationError() }
             return try await self.ling.transcribe(wav, language: language, service: service, timeout: 12).text
@@ -706,13 +706,19 @@ final class AppModel: ObservableObject {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = L("结束这场会议？")
-        alert.informativeText = L("已记录 \(NotesEngine.clock(Date().timeIntervalSince(s.startedAt))) · \(s.lines.count) 句。结束后停止收听，并整理一份完整版纪要。")
+        alert.informativeText = endMeetingMessage(elapsed: Date().timeIntervalSince(s.startedAt), heard: s.lines.count)
         let end = alert.addButton(withTitle: L("结束会议"))
         let keep = alert.addButton(withTitle: L("继续记录"))
         end.hasDestructiveAction = true
         end.keyEquivalent = ""
         keep.keyEquivalent = "\r"
         if alert.runModal() == .alertFirstButtonReturn { stop() }
+    }
+
+    func endMeetingMessage(elapsed: Double, heard: Int) -> String {
+        let duration = NotesEngine.clock(elapsed)
+        return ling.notesUsable ? L("已记录 \(duration) · \(heard) 句。结束后停止收听，并整理一份完整版纪要。")
+                               : L("已记录 \(duration) · \(heard) 句。结束后停止收听。")
     }
 
     func setDiagnostics(_ on: Bool) {
@@ -766,8 +772,18 @@ final class AppModel: ObservableObject {
     }
 
     func regenerateNotes(_ id: String, choice: String) {
+        guard ling.notesUsable else { return }
         notesLanguageFor[id] = choice
         notes.generate(for: id)
+    }
+
+    var notesSetupMessage: String {
+        if ling.provider.id == .chatgptSubscription {
+            if ling.chatGPTNeedsConsent { return L("授权使用订阅额度") }
+            if ling.notesKeyInvalid { return L("ChatGPT 登录已过期，请重新登录") }
+            return L("连接 ChatGPT 订阅")
+        }
+        return ling.notesKeyInvalid ? L("AI 服务的设置要改一下") : L("配置 AI 服务后可生成纪要")
     }
 
     func saveEditedNotes(_ edited: MeetingNotes, session id: String) {
@@ -1690,7 +1706,7 @@ final class AppModel: ObservableObject {
     private func importFinished(_ id: String) {
         guard let s = store.session(id) else { return }
         if settings.speakerVoices { speakerNamer.guess(id, force: true) }
-        let notesToo = settings.importNotes && ling.hasKey && !s.lines.isEmpty
+        let notesToo = settings.importNotes && ling.notesUsable && !s.lines.isEmpty
         if notesToo { notes.generate(for: id) }
         folderExport.ended(id)
         let content = UNMutableNotificationContent()
@@ -2103,7 +2119,7 @@ final class AppModel: ObservableObject {
                 }
             }
         case "panelRender":
-            let host = NSHostingView(rootView: MenuPanelView(model: self, settings: settings))
+            let host = NSHostingView(rootView: MenuPanelView(model: self, settings: settings, ling: ling))
             let size = host.fittingSize
             let w = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height),
                              styleMask: .borderless, backing: .buffered, defer: false)
@@ -2456,7 +2472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         popover.behavior = .transient
         popover.animates = false
-        let panel = NSHostingController(rootView: MenuPanelView(model: model, settings: model.settings))
+        let panel = NSHostingController(rootView: MenuPanelView(model: model, settings: model.settings, ling: model.ling))
         panel.sizingOptions = .preferredContentSize
         popover.contentViewController = panel
         popoverClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in

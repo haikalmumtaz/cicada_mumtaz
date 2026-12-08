@@ -7,6 +7,12 @@
     "image": null,
     "items": [
       {
+        "kind": "fix",
+        "platforms": ["mac"],
+        "title": "修复 ChatGPT 订阅翻译，并按所选 AI 服务显示配置提示。",
+        "text": "试音不再要求 Ling key；独立配置的语音识别和纪要服务也可在对应功能中使用。"
+      },
+      {
         "kind": "improved",
         "platforms": ["mac"],
         "title": "打开 AI 服务设置时自动检查本机 oMLX ASR。",

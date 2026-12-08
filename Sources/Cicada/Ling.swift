@@ -231,28 +231,35 @@ final class LingClient: ObservableObject {
     }
     var notesKey: String? {
         let c = config()
+        guard !c.notesApart || !c.notesBadAddress else { return nil }
         guard c.notesOwnService, !hideKey, let own = AIKey.read(Self.notesKeyName) else { return key }
         return own
     }
     var notesHasOwnKey: Bool { config().notesOwnService && AIKey.read(Self.notesKeyName) != nil }
+    var hasNotesKey: Bool { notesKey != nil }
+    var notesKeyInvalid: Bool {
+        config().notesApart ? aiCheck.notes?.reason == .invalidKey || (!notesHasOwnKey && keyState == .invalid)
+            : keyState == .invalid
+    }
+    var notesUsable: Bool { hasNotesKey && !notesKeyInvalid }
     static let notesKeyName = "custom-notes"
 
     var usable: Bool { hasKey && keyState != .invalid }
     var speaks: Bool { usable && config().hasVoices }
     var clones: Bool { usable && provider.clones }
     var hearsAudio: Bool { usable && provider.hearsAudio }
-    var transcribes: Bool { audioTranscriptionConfig() != nil || (usable && config().transcribes) }
-    var hearingServiceName: String? {
-        if let service = audioTranscriptionConfig() { return service.name }
+    var standaloneTranscription: AudioTranscriptionConfig? {
+        if let service = audioTranscriptionConfig() { return service }
         let c = config()
-        guard usable, c.provider.hearsAudio || c.transcribes else { return nil }
-        return c.provider.name
+        guard c.transcribes, usable, let base = c.hearBase, let model = c.hearModel, let key else { return nil }
+        return AudioTranscriptionConfig(provider: c.provider.id, base: base, model: model, key: key)
+    }
+    var transcribes: Bool { standaloneTranscription != nil }
+    var hearingServiceName: String? {
+        standaloneTranscription?.name ?? (hearsAudio ? provider.name : nil)
     }
     var hearingRouteID: String? {
-        if let service = audioTranscriptionConfig() { return service.routeID }
-        let c = config()
-        guard usable, c.provider.hearsAudio || c.transcribes else { return nil }
-        return "\(c.provider.id.rawValue):\(c.hearBase?.absoluteString ?? c.base?.absoluteString ?? ""):\(c.hearModel ?? "audio")"
+        standaloneTranscription?.routeID ?? (hearsAudio ? "\(provider.id.rawValue):\(config().base?.absoluteString ?? ""):audio" : nil)
     }
     private var noTemplateKwargs: Set<String> = []
     @Published private(set) var notesCatalog: [String] = []
@@ -565,7 +572,7 @@ final class LingClient: ObservableObject {
     }
 
     private func observe(_ failure: Failure?, seconds: Double = 0, audio: Bool = false, notes: Bool = false, generation: Int) {
-        guard hasKey, !aiCheck.running, simulateCheck == nil, generation == settingsGeneration else { return }
+        guard notes ? hasNotesKey : hasKey, !aiCheck.running, simulateCheck == nil, generation == settingsGeneration else { return }
         if notes {
             let now: AICheck.Notes
             if let failure {
@@ -665,14 +672,14 @@ final class LingClient: ObservableObject {
 
     func chat(content: String, instruction: String, priority: Priority, json: Bool = false,
               maxTokens: Int = 1024, timeout: TimeInterval = 30, model: String? = nil, audio: Data? = nil,
-              role: String? = nil, patient: Bool = false, onQueued: ((Double) -> Void)? = nil) async throws -> String {
+              role: String? = nil, patient: Bool = false, useNotesService: Bool = true,
+              onQueued: ((Double) -> Void)? = nil) async throws -> String {
         let all = config()
-        let notesSide = priority == .notes && all.notesApart
+        let notesSide = useNotesService && priority == .notes && all.notesApart
         if notesSide && all.notesBadAddress { throw Failure.noKey }
         let c = notesSide ? all.forNotes : all
         guard let configuredKey = notesSide ? notesKey : key else { throw Failure.noKey }
-        let refused = notesSide ? aiCheck.notes?.reason == .invalidKey || (!notesHasOwnKey && keyState == .invalid)
-            : keyState == .invalid
+        let refused = notesSide ? notesKeyInvalid : keyState == .invalid
         guard !refused else { throw Failure.invalidKey }
         let key: String
         if c.provider.id == .chatgptSubscription {
@@ -719,6 +726,7 @@ final class LingClient: ObservableObject {
             if waits.isEmpty && gate.pausedUntil > Date() { throw Failure.rateLimited }
             let asked = Date()
             ticket = await acquire(priority, ticket: ticket, gate: gate)
+            try Task.checkCancellation()
             let queued = Date().timeIntervalSince(asked)
             onQueued?(queued)
             let started = Date()
@@ -832,7 +840,7 @@ final class LingClient: ObservableObject {
         case "subscription_sharing_unsupported_capability": L("ChatGPT 订阅暂不支持此请求")
         case "subscription_sharing_route_not_supported": L("ChatGPT 订阅暂不支持此 API 路径")
         case "subscription_sharing_invalid_user": L("ChatGPT 账户授权失效，请重新登录")
-        case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context": L("ChatGPT 账户尚未授权 Cicada 使用订阅额度")
+        case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context": L("这个 ChatGPT 账户尚未授权 Cicada 使用订阅额度")
         default: L("ChatGPT：\(code)")
         }
     }
@@ -942,15 +950,9 @@ final class LingClient: ObservableObject {
     // MARK: Recognition
 
     func transcribe(_ wav: Data, language: String?, timeout: TimeInterval = 12) async throws -> (text: String, language: String?) {
-        if let service = audioTranscriptionConfig() {
-            return try await transcribe(wav, language: language, service: service, timeout: timeout)
-        }
-        guard let key else { throw Failure.noKey }
-        let c = config()
-        guard let base = c.hearBase, let model = c.hearModel else { throw Failure.noKey }
-        return try await transcribe(wav, language: language,
-                                    service: AudioTranscriptionConfig(provider: c.provider.id, base: base, model: model, key: key),
-                                    timeout: timeout, invalidatesCurrentKey: true)
+        guard let service = standaloneTranscription else { throw Failure.noKey }
+        return try await transcribe(wav, language: language, service: service, timeout: timeout,
+                                    invalidatesCurrentKey: service.provider == .custom && service.base == config().base)
     }
 
     func transcribe(_ wav: Data, language: String?, service: AudioTranscriptionConfig,
@@ -958,6 +960,7 @@ final class LingClient: ObservableObject {
         let asked = Date()
         let transcriptionGate = gate(service.base)
         await acquire(.translate, gate: transcriptionGate)
+        try Task.checkCancellation()
         let queued = Date().timeIntervalSince(asked)
         let started = Date()
         let call = CallLabel(provider: service.provider.rawValue, model: service.model, role: "heard-them")
@@ -1085,7 +1088,20 @@ final class LingClient: ObservableObject {
         }
         var parser = ChatGPTStreamParser()
         do {
-            for try await line in bytes.lines { try parser.consume(line) }
+            var line: [UInt8] = []
+            var afterCR = false
+            for try await byte in bytes {
+                if byte == 0x0A && afterCR { afterCR = false; continue }
+                afterCR = byte == 0x0D
+                if byte == 0x0A || afterCR {
+                    try parser.consume(String(decoding: line, as: UTF8.self))
+                    if parser.completed { break }
+                    line.removeAll(keepingCapacity: true)
+                } else {
+                    line.append(byte)
+                }
+            }
+            if !parser.completed, !line.isEmpty { try parser.consume(String(decoding: line, as: UTF8.self)) }
             return try parser.finish()
         } catch let error as ChatGPTStreamParser.ParseError {
             switch error {

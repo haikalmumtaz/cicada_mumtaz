@@ -326,6 +326,17 @@ struct OnboardingView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var installer: VirtualMicInstaller
     @ObservedObject var sample: SamplePlayer
+    @ObservedObject private var ling: LingClient
+
+    init(model: AppModel, settings: AppSettings, installer: VirtualMicInstaller, sample: SamplePlayer, onFinish: @escaping () -> Void) {
+        self.model = model
+        self.settings = settings
+        self.installer = installer
+        self.sample = sample
+        self.ling = model.ling
+        self.onFinish = onFinish
+    }
+
     private var step: Int {
         get { model.onboardingStep }
         nonmutating set { model.onboardingStep = newValue }
@@ -336,8 +347,8 @@ struct OnboardingView: View {
 
     private var stepNames: [String] {
         Recognition.cloudOnly
-            ? [L("听声音"), L("接 Ling"), L("看效果"), L("同声传译")]
-            : [L("听声音"), L("看效果"), L("接 Ling"), L("同声传译")]
+            ? [L("听声音"), L("AI 服务"), L("看效果"), L("同声传译")]
+            : [L("听声音"), L("看效果"), L("AI 服务"), L("同声传译")]
     }
     private var keyStep: Int { Recognition.cloudOnly ? 2 : 3 }
     private var tryStep: Int { Recognition.cloudOnly ? 3 : 2 }
@@ -532,27 +543,45 @@ struct OnboardingView: View {
                     }
                 }
             } }
-            Label(Recognition.cloudOnly ? L("会议录音和文字记录只存在这台 Mac 上") : L("声音只在本机识别"), systemImage: "lock")
+            Label(recognitionPrivacy, systemImage: "lock")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)
         }
+    }
+
+    private var recognitionPrivacy: String {
+        if let route = ling.standaloneTranscription {
+            return L("会议的声音会发到 \(route.base.host ?? route.name)")
+        }
+        if Recognition.cloudOnly {
+            if let service = ling.hearingServiceName { return L("会议的声音会发到 \(service)") }
+            return L("会议录音和文字记录只存在这台 Mac 上")
+        }
+        return L("声音只在本机识别")
     }
 
     // MARK: Step 2: the sample meeting
 
     private var tryIt: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title(L("放一段会议试试"), L("一段 9 秒的英文会议，字幕会跟着声音实时出来。"))
+        let needsASR = Recognition.cloudOnly && ling.hearingServiceName == nil
+        return VStack(alignment: .leading, spacing: 18) {
+            title(L("放一段会议试试"), needsASR ? L("请在设置 › AI 服务中配置语音识别") : L("一段 9 秒的英文会议，字幕会跟着声音实时出来。"))
             SampleCallCard(sample: sample, liveSource: model.liveSource, liveTranslation: model.liveTranslation) {
+                guard !Recognition.cloudOnly || ling.hearingServiceName != nil else { return }
                 model.ensureListening()
                 sample.play()
             }
+            .disabled(needsASR)
 
             HStack(spacing: 12) {
                 ChoiceRow(label: L("听到"), value: heardName, badge: nil, options: sourceOptions) { model.sourceSelection = $0 }
                 ChoiceRow(label: L("翻译成"), value: targetName(model.listen.resolvedTarget),
                           badge: settings.target == "system" ? L("跟随系统") : nil, options: targetOptions) { model.targetSelection = $0 }
             }
-            OnboardingNotesTeaser(ling: model.ling)
+            if needsASR {
+                SoftButton(L("打开设置")) { model.openSettings(.ai) }
+            } else {
+                OnboardingNotesTeaser(ling: ling)
+            }
         }
     }
 
@@ -772,10 +801,8 @@ struct OnboardingNotesTeaser: View {
     @ObservedObject var ling: LingClient
 
     var body: some View {
-        if ling.hasKey {
+        if ling.notesUsable {
             Text("字幕条可任意拖动，拖拽右下角可调整大小。").font(.system(size: 12)).foregroundStyle(Palette.secondary)
-        } else if Recognition.cloudOnly {
-            Text("先在上一步接上 Ling key，示例会议才能识别出实时字幕。").font(.system(size: 12)).foregroundStyle(Palette.accentInk)
         } else {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -787,7 +814,7 @@ struct OnboardingNotesTeaser: View {
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("开会时，这些字幕还能整理成纪要").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text("下一步接上 Ling 就有").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    Text("配置 AI 服务后可生成纪要").font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)
             }

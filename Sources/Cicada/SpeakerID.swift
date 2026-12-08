@@ -515,10 +515,10 @@ final class SpeakerNamer: ObservableObject {
         self.store = store
     }
 
-    var available: Bool { ling.hasKey }
+    var available: Bool { ling.notesUsable }
 
     func guess(_ id: String, force: Bool = false) {
-        guard ling.hasKey, !busy.contains(id), let s = store.session(id) else { return }
+        guard available, !busy.contains(id), let s = store.session(id) else { return }
         guard force || s.lines.count >= (askedAt[id] ?? -1000) + 20, let content = SpeakerNameGuess.content(s) else { return }
         let numbers = SpeakerLabels.voiceNumbers(s)
         if numbers.keys.allSatisfy({ s.voiceNames?[String($0)] != nil }) { return }
@@ -538,7 +538,7 @@ final class SpeakerNamer: ObservableObject {
                 debugLog("speaker names: \(found.count) found, \(refuted.count) without evidence for \(id)")
                 contentLog("speaker names reply: \(reply)")
             } catch {
-                debugLog("speaker names: ling failed \(error)")
+                debugLog("speaker names: request failed \(error)")
             }
         }
     }

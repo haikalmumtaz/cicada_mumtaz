@@ -190,6 +190,9 @@ final class LingStub: URLProtocol, @unchecked Sendable {
                                            activeClientID: account.clientID, activeSubject: account.subject)
         try ChatGPTCredentialStore.save(state)
         let ling = LingClient()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LingStub.self]
+        ling.session = URLSession(configuration: configuration)
         ling.config = { AIConfig(provider: .chatgptSubscription, base: AIProvider.chatgptSubscription.base, textModel: "gpt-test") }
         return ling
     }
@@ -799,5 +802,65 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         translator.appleTranslate = { _, _, _ in nil }
         _ = await translator.translate("Halo.", source: "id", target: "en-US", kind: .sentence)
         #expect(googleCalls == 0)
+    }
+
+    @Test func speakTranslationStreamsFromSelectedChatGPTWithoutLingKey() async throws {
+        let ling = try chatGPTClient()
+        #expect(AIKey.read("ling") == nil)
+        let events = [
+            #"event: response.output_text.delta"#,
+            #"data: {"type":"response.output_text.delta","delta":"Hel"}"#,
+            "",
+            #"event: response.output_text.delta"#,
+            #"data: {"type":"response.output_text.delta","delta":"lo."}"#,
+            "",
+            #"event: response.completed"#,
+            #"data: {"type":"response.completed","response":{"output":[]}}"#,
+            "", "",
+        ]
+        LingStub.reset(200, events.joined(separator: "\r\n"))
+        let translator = TranslationService(ling: ling)
+        translator.googleTranslate = { _, _, _ in Issue.record("Unexpected Google fallback"); return "" }
+        translator.appleTranslate = { _, _, _ in Issue.record("Unexpected Apple fallback"); return nil }
+        let trace = TranslateTrace()
+
+        #expect(await translator.translate("Halo.", source: "id", target: "en", kind: .speak, trace: trace) == "Hello.")
+        #expect(trace.via == "chatgptSubscription")
+        #expect(LingStub.sent.count == 1)
+        #expect(LingStub.sent.first?.host == "api.openai.com")
+        #expect(LingStub.sent.first?.path == "/v1/responses")
+        #expect(LingStub.sent.first?.auth == "Bearer test-access-token")
+    }
+
+    @Test func signedOutChatGPTDoesNotFallBackToLingOrGoogle() async {
+        let ling = client()
+        ling.config = { AIConfig(provider: .chatgptSubscription, base: AIProvider.chatgptSubscription.base, textModel: "gpt-test") }
+        LingStub.reset(200, "")
+        let translator = TranslationService(ling: ling)
+        translator.googleTranslate = { _, _, _ in Issue.record("Unexpected Google fallback"); return "" }
+        translator.appleTranslate = { _, _, _ in nil }
+        let trace = TranslateTrace()
+
+        #expect(await translator.translate("Halo.", source: "id", target: "en", kind: .speak, trace: trace) == nil)
+        #expect(trace.fallbacks == ["chatgptSubscription:signInRequired", "apple:unavailable"])
+        #expect(LingStub.sent.isEmpty)
+    }
+
+    @Test func importedTranslationUsesTextModelAndNotesUseSeparateCredential() async throws {
+        let ling = client()
+        let textBase = URL(string: "https://text.example/v1/")!
+        let notesBase = URL(string: "https://notes.example/v1/")!
+        ling.config = { AIConfig(provider: .custom, base: textBase, textModel: "text-model", notesModel: "notes-model",
+                                 notesBase: notesBase, notesOwnService: true) }
+        #expect(AIKey.save("notes-test-key", LingClient.notesKeyName))
+        #expect(!ling.hasKey && ling.hasNotesKey && ling.notesUsable)
+        LingStub.reset(200, LingStub.chatReply("Hello."))
+        _ = try await ling.chat(content: "Test notes.", instruction: "Summarize.", priority: .notes)
+        #expect(AIKey.save("text-test-key", "custom"))
+        let translator = TranslationService(ling: ling)
+        #expect(await translator.translate("Halo.", source: "id", target: "en", kind: .file) == "Hello.")
+        #expect(LingStub.sent.map(\.host) == ["notes.example", "text.example"])
+        #expect(LingStub.sent.map(\.auth) == ["Bearer notes-test-key", "Bearer text-test-key"])
+        #expect(LingStub.seen.compactMap { $0.body["model"] as? String } == ["notes-model", "text-model"])
     }
 }

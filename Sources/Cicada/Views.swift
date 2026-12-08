@@ -125,6 +125,9 @@ struct ChoiceRow: View {
 struct MenuPanelView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var ling: LingClient
+
+    private var needsSpeechRecognition: Bool { Recognition.cloudOnly && ling.hearingServiceName == nil }
 
     private var sourceSections: [(header: String?, options: [ChoiceOption])] {
         let auto = model.candidates.map(\.name).joined(separator: "、")
@@ -252,7 +255,7 @@ struct MenuPanelView: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                if settings.displayMode != "notes" || !model.ling.hasKey { displayCard }
+                if settings.displayMode != "notes" || needsSpeechRecognition || !ling.notesUsable { displayCard }
             }
 
             Divider()
@@ -355,9 +358,10 @@ extension MenuPanelView {
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             default:
-                Text(Recognition.cloudOnly ? L("填入 Ling key 后才能识别语音、出字幕和纪要") : L("填入 API key 后可生成纪要；文字记录照常保存"))
+                Text(needsSpeechRecognition ? L("请在设置 › AI 服务中配置语音识别") : model.notesSetupMessage)
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                SoftButton(L("AI 服务…")) { model.openSettings(.ai) }
             }
         }
         .padding(12)
@@ -1259,7 +1263,7 @@ struct MainWindowView: View {
                     if s.fromRecording, s.lines.isEmpty || s.importing == true, !working(s) {
                         RecordingLanguageStrip(importer: importer, session: s)
                     } else {
-                        ImportStatusStrip(model: model, importer: importer, session: s)
+                        ImportStatusStrip(model: model, importer: importer, ling: model.ling, session: s)
                     }
                 }
                 .padding(.top, 16)
@@ -1578,28 +1582,24 @@ struct SessionNotesView: View {
                 if let notes, !notes.isEmpty {
                     NotesContentView(notes: SpeakerLabels.named(notes, SpeakerLabels.names(session)), fresh: live ? engine.fresh : [], live: live, document: true,
                                      endedAt: session.lines.last?.t, onJump: onJump, editing: model.editHooks(session))
-                } else if generating || (live && ling.hasKey && !session.lines.isEmpty && engine.state == .updating) {
+                } else if generating || (live && ling.notesUsable && !session.lines.isEmpty && engine.state == .updating) {
                     NotesGeneratingView(heard: session.lines.count)
-                } else if live && ling.hasKey {
+                } else if live && ling.notesUsable {
                     NotesListeningView(heard: session.lines.count)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(generating ? L("正在整理纪要…") : live ? L("纪要会在会议进行中自动生成") : L("这场会议还没有纪要"))
+                        Text("这场会议还没有纪要")
                             .font(.system(size: 15, weight: .bold))
-                        Text(ling.hasKey ? L("用 \(ling.provider.name) 整理出总结、议题、结论和人名，约半分钟。")
-                                         : L("前往 设置 › AI 服务 填入 Ling 的 API key 后即可生成。"))
+                        Text(ling.notesUsable ? L("用 \(ling.provider.name) 整理出总结、议题、结论和人名，约半分钟。")
+                                              : model.notesSetupMessage)
                             .font(.system(size: 13)).foregroundStyle(Palette.secondary)
-                        if !live {
-                            HStack(spacing: 8) {
-                                if ling.hasKey {
-                                    SoftButton(generating ? L("正在生成…") : L("生成纪要"), dark: true) {
-                                        engine.generate(for: session.id)
-                                    }
-                                    .disabled(generating)
-                                } else {
-                                    SoftButton(L("去填 key"), dark: true) { model.openSettings(.ai) }
-                                }
+                        if !ling.notesUsable {
+                            SoftButton(L("AI 服务…"), dark: true) { model.openSettings(.ai) }
+                        } else if !live {
+                            SoftButton(L("生成纪要"), dark: true) {
+                                engine.generate(for: session.id)
                             }
+                            .disabled(session.lines.isEmpty)
                         }
                     }
                     .padding(20).frame(maxWidth: .infinity, alignment: .leading)

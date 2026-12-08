@@ -102,7 +102,7 @@ final class TranslationService {
     var proxyHint: (() async -> AICheck.ProxyHint)?
     private var lastUnreachableTry = Date.distantPast
 
-    private func lingWorthTrying() -> Bool {
+    private func serviceWorthTrying() -> Bool {
         guard ling.aiCheck.failure?.reason == .unreachable else { return true }
         guard Date().timeIntervalSince(lastUnreachableTry) >= 15 else { return false }
         lastUnreachableTry = Date()
@@ -166,7 +166,7 @@ final class TranslationService {
             trace?.attempts.append(.init(provider: selectedProvider.rawValue, seconds: 0, failure: "simulated"))
             return nil
         }
-        if kind != .draft, ling.usable, lingWorthTrying() {
+        if kind != .draft, ling.usable, serviceWorthTrying() {
             let started = Date()
             let (out, failure) = await viaLing(text, source: source, target: target, kind: kind, trace: trace)
             trace?.attempts.append(.init(provider: selectedProvider.rawValue, seconds: Date().timeIntervalSince(started),
@@ -175,6 +175,11 @@ final class TranslationService {
                 debugLog("translate via=\(selectedProvider.rawValue) kind=\(kind)")
                 return out
             }
+            debugLog("translate \(selectedProvider.rawValue) failed: \(failure)")
+        } else if kind != .draft, selectedProvider == .chatgptSubscription {
+            let reason = ling.chatGPTNeedsConsent ? "authorizationRequired" : !ling.hasKey ? "signInRequired"
+                : ling.usable ? "unreachable" : "invalidKey"
+            trace?.attempts.append(.init(provider: selectedProvider.rawValue, seconds: 0, failure: reason))
         }
         if selectedProvider != .chatgptSubscription, selectedProvider != .omlx || kind == .draft {
             if googleOff {
@@ -231,16 +236,14 @@ final class TranslationService {
             let priority: LingClient.Priority = kind == .speak ? .speak : kind == .file ? .notes : .translate
             let out = try await ling.chat(content: prompt, instruction: "Translate.", priority: priority,
                                           maxTokens: 400, timeout: kind == .speak ? 10 : kind == .file ? 20 : 6,
-                                          role: kind == .file ? "file" : "translate",
+                                          role: kind == .file ? "file" : "translate", useNotesService: false,
                                           onQueued: { [weak trace] in trace?.lingQueue += $0 })
             if out.isEmpty { return (nil, "empty") }
             guard let clean = Self.cleanTranslation(out, target: target) else {
-                debugLog("translate ling: reply was a remark, not a translation; dropped")
                 return (nil, "remark")
             }
             return (clean, "")
         } catch {
-            debugLog("translate ling failed: \(error)")
             return (nil, (error as? LingClient.Failure).map(LingClient.name) ?? "error")
         }
     }
@@ -265,11 +268,10 @@ final class TranslationService {
         do {
             let out = try await ling.chat(content: prompt, instruction: "JSON only.", priority: kind == .file ? .notes : .translate,
                                           maxTokens: 600, timeout: kind == .file ? 20 : 6,
-                                          role: kind == .file ? "file" : "translate",
+                                          role: kind == .file ? "file" : "translate", useNotesService: false,
                                           onQueued: { [weak trace] in trace?.lingQueue += $0 })
             if out.isEmpty { return (nil, "empty") }
             guard let parsed = Correction.parse(out, subtitle: text) else {
-                debugLog("translate ling: fixes reply not JSON, dropped")
                 return (nil, "unparsed")
             }
             guard !parsed.translation.isEmpty, let clean = Self.cleanTranslation(parsed.translation, target: target) else {
@@ -278,7 +280,6 @@ final class TranslationService {
             onFixes?(text, parsed.edits)
             return (clean, "")
         } catch {
-            debugLog("translate ling failed: \(error)")
             return (nil, (error as? LingClient.Failure).map(LingClient.name) ?? "error")
         }
     }

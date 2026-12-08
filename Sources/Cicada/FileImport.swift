@@ -23,6 +23,8 @@ final class FileImporter: ObservableObject {
         case preparing, detecting, downloading(String), transcribing, translating
     }
 
+    private enum TranscriptionError: Error { case serviceChanged }
+
     @Published private(set) var queue: [Job] = []
     @Published private(set) var current: Job?
     @Published private(set) var phase: Phase = .preparing
@@ -30,8 +32,6 @@ final class FileImporter: ObservableObject {
     @Published private(set) var duration = 0.0
     @Published private(set) var toTranslate = 0
     @Published private(set) var untranslated = 0
-
-    var hearFailures = 0
 
     var onFinished: ((_ sessionID: String) -> Void)?
 
@@ -149,21 +149,23 @@ final class FileImporter: ObservableObject {
         }
         guard !Task.isCancelled, store.session(job.id) != nil else { return }
 
+        let ling = translator.ling
+        let useService = Recognition.cloudOnly || ling.transcribes
+        let route = useService ? ling.hearingRouteID : nil
+        if useService, route == nil {
+            debugLog("import: \(job.id) needs a speech recognition service")
+            return
+        }
         var lang = job.lang ?? sourceLanguages[0]
         let named = job.lang ?? sourceLanguages.first { $0.locale == settings.importLanguage }
-        if Recognition.cloudOnly { lang = named ?? lastLanguage } else if job.lang == nil { lang = await language(of: pcm) }
+        if useService { lang = named ?? lastLanguage } else if job.lang == nil { lang = await language(of: pcm) }
         guard !Task.isCancelled else { return }
         let target = settings.resolvedTarget(source: lang.code)
         debugLog("import: \(job.id) \(lang.locale) → \(target)")
-        if Recognition.cloudOnly, !translator.ling.hearsAudio {
-            debugLog("import: \(job.id) needs a Ling key")
-            return
-        }
-        hearFailures = 0
         let heardTarget = settings.resolvedTarget(source: named?.code)
 
         do {
-            if await Recognition.status(lang.locale) != .installed {
+            if !useService, await Recognition.status(lang.locale) != .installed {
                 try await Recognition.install(lang.locale) { _ in self.phase = .downloading(lang.name) }
             }
             guard !Task.isCancelled else { return }
@@ -172,6 +174,7 @@ final class FileImporter: ObservableObject {
             var translations: [Task<Void, Never>] = []
             let voices = settings.speakerVoices ? ImportVoices(pcm: pcm, store: store, session: job.id, profiles: profiles) : nil
             defer { voices?.stop() }
+            defer { translations.forEach { $0.cancel() } }
             let add = { (sentences: [(text: String, t: Double)], end: Double, heard: String?, translation: String?) in
                 let src = heard.flatMap { code in sourceLanguages.first { $0.code == code }?.code } ?? lang.code
                 let to = heard == nil ? target : self.settings.resolvedTarget(source: src)
@@ -187,7 +190,7 @@ final class FileImporter: ObservableObject {
                     voices?.tag(line.id, from: line.t, to: k + 1 < sentences.count ? sentences[k + 1].t : end)
                 }
             }
-            if !Recognition.legacy, !Recognition.cloudOnly, Recognition.host == nil, #available(macOS 26, *) {
+            if !useService, !Recognition.legacy, Recognition.host == nil, #available(macOS 26, *) {
                 let transcriber = SpeechTranscriber(locale: Locale(identifier: lang.locale), transcriptionOptions: [],
                                                     reportingOptions: [], attributeOptions: [.audioTimeRange])
                 let file = try AVAudioFile(forReading: pcm)
@@ -203,20 +206,32 @@ final class FileImporter: ObservableObject {
                 }
                 _ = analyzer
             } else {
-                let hint = Recognition.cloudOnly ? named?.locale : lang.locale
-                try await transcribeLegacy(pcm, locale: hint, session: job.id) { piece in
+                let stream: RecognitionStream
+                if let route {
+                    let source = named?.code
+                    stream = CloudStream { [translator] wav, seconds in
+                        guard !Task.isCancelled else { throw CancellationError() }
+                        guard translator.ling.hearingRouteID == route else { throw TranscriptionError.serviceChanged }
+                        let piece = try await translator.hear(wav: wav, seconds: seconds, target: heardTarget,
+                                                              hint: source, sourceLanguage: source, priority: .notes)
+                        guard !Task.isCancelled else { throw CancellationError() }
+                        guard translator.ling.hearingRouteID == route else { throw TranscriptionError.serviceChanged }
+                        return piece
+                    }
+                } else {
+                    stream = try await Recognition.start(lang.locale, drafts: false, background: true)
+                }
+                try await transcribe(pcm, stream: stream, session: job.id) { piece in
                     add(Self.sentences(Self.words(piece), start: piece.start), piece.end, piece.language, piece.translation)
                 }
             }
             guard !Task.isCancelled, store.session(job.id) != nil else { return }
-            if Recognition.cloudOnly, hearFailures > 0 {
-                debugLog("import: \(job.id) \(hearFailures) stretches not heard, left unfinished")
-                return
-            }
             heard = duration
             phase = .translating
             for t in translations { await t.value }
+            guard !Task.isCancelled else { return }
             await voices?.finish()
+            guard !Task.isCancelled, store.session(job.id) != nil else { return }
             store.finishImport(job.id)
             debugLog(String(format: "import: %@ done, %d lines from %.0f s of audio in %.0f s", job.id, n, duration, Date().timeIntervalSince(started)))
             onFinished?(job.id)
@@ -225,39 +240,43 @@ final class FileImporter: ObservableObject {
         }
     }
 
-    private func transcribeLegacy(_ pcm: URL, locale: String?, session id: String,
-                                  line: @escaping (Recognition.Piece) -> Void) async throws {
-        let stream = Recognition.cloudOnly ? Recognition.cloudStream(locale)
-            : try await Recognition.start(locale ?? sourceLanguages[0].locale, drafts: false, background: true)
+    private func transcribe(_ pcm: URL, stream: RecognitionStream, session id: String,
+                            line: @escaping (Recognition.Piece) -> Void) async throws {
         analyzer = stream
-        let file = try AVAudioFile(forReading: pcm)
-        let rate = file.processingFormat.sampleRate
+        let cloud = stream as? CloudStream
+        let legacy = stream as? LegacyStream
         var fedSeconds = 0.0
         let reader = Task { @MainActor in
-            do {
-                for try await piece in stream.results where piece.isFinal {
-                    line(piece)
+            for try await piece in stream.results where piece.isFinal {
+                guard !Task.isCancelled, self.task?.isCancelled != true, self.store.session(id) != nil else { break }
+                line(piece)
+            }
+        }
+        defer { reader.cancel() }
+        do {
+            let file = try AVAudioFile(forReading: pcm)
+            let rate = file.processingFormat.sampleRate
+            let conv = PCMConverter()
+            let chunk = AVAudioFrameCount(rate / 10)
+            while !Task.isCancelled, store.session(id) != nil, cloud?.acceptsAudio != false {
+                if legacy != nil, LegacyStream.Gate.meetingBusy {
+                    try? await stream.finalize(through: fedSeconds)
+                    while LegacyStream.Gate.meetingBusy { try await Task.sleep(for: .milliseconds(100)) }
                 }
-            } catch {
-                debugLog("import: recognizer error \(error)")
+                guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk) else { break }
+                try file.read(into: buf, frameCount: chunk)
+                guard buf.frameLength > 0 else { break }
+                if let c = conv.convert(buf, to: stream.format) { stream.append(c) }
+                fedSeconds += Double(buf.frameLength) / rate
+                heard = max(heard, fedSeconds - 10)
+                while (legacy?.backlog ?? cloud?.backlog ?? 0) > 2 { try await Task.sleep(for: .milliseconds(50)) }
             }
+            if Task.isCancelled || store.session(id) == nil { await stream.cancel() } else { await stream.finish() }
+            try await reader.value
+        } catch {
+            await stream.cancel()
+            throw error
         }
-        let conv = PCMConverter()
-        let chunk = AVAudioFrameCount(rate / 10)
-        while !Task.isCancelled, store.session(id) != nil {
-            if LegacyStream.Gate.meetingBusy {
-                try? await stream.finalize(through: fedSeconds)
-                while LegacyStream.Gate.meetingBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
-            }
-            guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk),
-                  (try? file.read(into: buf, frameCount: chunk)) != nil, buf.frameLength > 0 else { break }
-            if let c = conv.convert(buf, to: stream.format) { stream.append(c) }
-            fedSeconds += Double(buf.frameLength) / rate
-            heard = max(heard, fedSeconds - 10)
-            while ((stream as? LegacyStream)?.backlog ?? (stream as? CloudStream)?.backlog ?? 0) > 2, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
-        }
-        if Task.isCancelled { await stream.cancel() } else { await stream.finish() }
-        await reader.value
     }
 
     nonisolated static func words(_ piece: Recognition.Piece) -> [(String, Double?)] {
@@ -284,12 +303,17 @@ final class FileImporter: ObservableObject {
         toTranslate += 1
         return Task { [weak self] in
             guard let self else { return }
-            while self.inFlight >= 3 { try? await Task.sleep(for: .milliseconds(150)) }
+            while self.inFlight >= 3, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(150)) }
             self.inFlight += 1
-            defer { self.inFlight -= 1; self.untranslated -= 1 }
+            defer {
+                self.inFlight -= 1
+                if self.current?.id == id { self.untranslated -= 1 }
+            }
             guard !Task.isCancelled, self.store.session(id) != nil else { return }
             for attempt in 0..<3 {
+                guard !Task.isCancelled else { return }
                 if let out = await self.translator.translate(line.src, source: line.srcLang, target: line.dstLang, kind: .file) {
+                    guard !Task.isCancelled else { return }
                     self.store.setTranslation(in: id, lineID: line.id, out)
                     return
                 }

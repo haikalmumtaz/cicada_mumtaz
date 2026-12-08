@@ -22,7 +22,7 @@ enum CloudHearing {
     static func trouble(_ error: Error, service: String) -> String {
         switch error as? LingClient.Failure {
         case .invalidKey?: L("key 已失效，到设置 › AI 服务里重填")
-        case .noKey?: L("请先在设置 › AI 服务里填入 Ling key")
+        case .noKey?: L("请在设置 › AI 服务中配置语音识别")
         case .http(let code)? where code >= 500: L("\(service) 暂时出错（HTTP \(code)），稍后再试。")
         default: L("字幕和纪要等 \(service) 恢复 · 连上后自动继续")
         }
@@ -265,7 +265,7 @@ struct CloudSegmenter {
 }
 
 final class CloudStream: RecognitionStream, @unchecked Sendable {
-    typealias Hear = @MainActor @Sendable (_ wav: Data, _ seconds: Double) async -> CloudHeard?
+    typealias Hear = @MainActor @Sendable (_ wav: Data, _ seconds: Double) async throws -> CloudHeard?
 
     let format: AVAudioFormat
     let results: AsyncThrowingStream<Recognition.Piece, Error>
@@ -278,6 +278,7 @@ final class CloudStream: RecognitionStream, @unchecked Sendable {
     private var done: [Int: Recognition.Piece?] = [:]
     private var calls: [Int: Task<Void, Never>] = [:]
     private var ended = false
+    private var cancelled = false
 
     init(format: AVAudioFormat? = nil, hear: @escaping Hear) {
         if let format, format.sampleRate == 16000, format.channelCount == 1, format.commonFormat == .pcmFormatInt16 {
@@ -299,32 +300,45 @@ final class CloudStream: RecognitionStream, @unchecked Sendable {
     }
 
     var backlog: Int { queue.sync { calls.count } }
+    var acceptsAudio: Bool { queue.sync { !ended } }
 
     func finalize(through seconds: Double) async throws {
-        queue.sync { segmenter.flush { send($0) } }
+        queue.sync {
+            guard !ended else { return }
+            segmenter.flush { send($0) }
+        }
     }
 
     func finish() async {
+        if Task.isCancelled { await cancel(); return }
         queue.sync {
+            guard !ended else { return }
             segmenter.flush { send($0) }
             ended = true
             deliver()
         }
         for _ in 0..<150 {
-            if queue.sync(execute: { next > issued }) { break }
-            try? await Task.sleep(for: .milliseconds(100))
+            if queue.sync(execute: { cancelled || next > issued }) { return }
+            do { try await Task.sleep(for: .milliseconds(100)) }
+            catch { await cancel(); return }
         }
-        continuation.finish()
+        queue.sync {
+            if next <= issued { terminate(throwing: LingClient.Failure.timeout) }
+        }
     }
 
     func cancel() async {
-        let running = queue.sync { () -> [Task<Void, Never>] in
-            ended = true
-            defer { calls = [:] }
-            return Array(calls.values)
-        }
-        running.forEach { $0.cancel() }
-        continuation.finish()
+        queue.sync { terminate() }
+    }
+
+    private func terminate(throwing error: Error? = nil) {
+        guard !cancelled else { return }
+        ended = true
+        cancelled = true
+        for task in calls.values { task.cancel() }
+        calls.removeAll()
+        done.removeAll()
+        continuation.finish(throwing: error)
     }
 
     private func send(_ piece: CloudSegmenter.Piece) {
@@ -338,15 +352,20 @@ final class CloudStream: RecognitionStream, @unchecked Sendable {
         let start = piece.start, end = piece.start + piece.seconds
         let hear = self.hear
         calls[index] = Task { [weak self] in
-            let heard = await hear(wav, end - start)
-            self?.queue.async {
-                guard let self else { return }
-                self.calls[index] = nil
-                self.done[index] = .some(heard.map {
-                    Recognition.Piece(text: $0.original, isFinal: true, start: start, end: end, confidence: nil,
-                                      language: $0.lang, translation: $0.translation)
-                })
-                self.deliver()
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let heard = try await hear(wav, end - start)
+                self.queue.async {
+                    guard !self.cancelled else { return }
+                    self.calls[index] = nil
+                    self.done[index] = .some(heard.map {
+                        Recognition.Piece(text: $0.original, isFinal: true, start: start, end: end, confidence: nil,
+                                          language: $0.lang, translation: $0.translation)
+                    })
+                    self.deliver()
+                }
+            } catch {
+                self.queue.async { self.terminate(throwing: error) }
             }
         }
     }

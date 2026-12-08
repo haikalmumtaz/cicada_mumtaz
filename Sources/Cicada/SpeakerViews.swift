@@ -89,7 +89,7 @@ struct SpeakerStrip: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .help(SpeakerLabels.guessed(session)[n].map { _ in L("Ling 从对话里认出，点一下可以改") } ?? L("改名字，或和别人合并"))
+                        .help(SpeakerLabels.guessed(session)[n].map { _ in L("根据对话推测，点一下可以改") } ?? L("改名字，或和别人合并"))
                         .popover(isPresented: Binding(get: { editing == nil && popover == voice }, set: { if !$0 { popover = nil } }), arrowEdge: .bottom) {
                             SpeakerEditor(model: model, namer: model.speakerNamer, sessionID: session.id, voice: voice) { popover = nil }
                         }
@@ -177,7 +177,7 @@ struct SpeakerEditor: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let guess {
                         HStack(alignment: .top, spacing: 8) {
-                            Text(guess.evidence.isEmpty ? L("Ling 从对话里认出") : L("Ling 从对话里认出：\(guess.evidence)"))
+                            Text(guess.evidence.isEmpty ? L("根据对话推测") : L("根据对话推测：\(guess.evidence)"))
                                 .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(2)
                             Spacer(minLength: 6)
                             Button(L("不是 TA")) {
@@ -187,7 +187,7 @@ struct SpeakerEditor: View {
                             .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                         }
                     } else if namer.busy.contains(s.id) {
-                        Text("Ling 正在从对话里找名字…").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
+                        Text("正在从对话里找名字…").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
                     }
                 }
                 if let suggestion {

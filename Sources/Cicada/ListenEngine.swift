@@ -62,7 +62,7 @@ final class ListenEngine {
     private struct CloudSession {
         var replaced: (lang: Lang?, confirmed: Bool)
         let awaiting: Lang?
-        let route: String?
+        let route: String
         var lang: Lang?
         var failures = 0
     }
@@ -271,7 +271,7 @@ final class ListenEngine {
             return
         }
         guard !Recognition.cloudOnly || cloudService != nil else {
-            setStatus(L("请先在设置 › AI 服务里填入 Ling key"))
+            setStatus(L("请在设置 › AI 服务中配置语音识别"))
             return
         }
         detection.start()
@@ -807,7 +807,7 @@ final class ListenEngine {
     }
 
     private func maybeDetectLanguage() {
-        guard isRunning, sourceMode == .auto, !detecting, !legacySingleLanguage, !cloudListening,
+        guard isRunning, !Recognition.cloudOnly, sourceMode == .auto, !detecting, !legacySingleLanguage, !cloudListening,
               candidates.count >= 2 || (!languageConfirmed && candidates.first == activeLang && activeLang != nil) else { return }
         var stats = router.stats(window: 6)
         if stats.recentVoiced < 2.5, Date().timeIntervalSince(lastWordsAt) < 2 {
@@ -990,24 +990,21 @@ final class ListenEngine {
 
     // MARK: Listening through the service
 
-    func startCloud() {
-        guard isRunning, !cloudListening, cloudService != nil, let translator else { return }
+    func startCloud(replayHeldAudio: Bool = true) {
+        guard isRunning, !cloudListening, let translator else { return }
+        guard let route = translator.ling.hearingRouteID else {
+            if Recognition.cloudOnly { setStatus(L("请在设置 › AI 服务中配置语音识别")) }
+            return
+        }
         let awaiting = downloading?.lang ?? modelProblem?.lang
         debugLog("cloud: on (\(cloudService ?? "?")), replacing \(recognizer == nil ? "nothing" : activeLang?.locale ?? "?"), awaiting \(awaiting?.locale ?? "none")")
-        let replay = languageConfirmed && recognizer != nil ? 0 : 30.0
+        let replay = replayHeldAudio && (!languageConfirmed || recognizer == nil) ? 30.0 : 0
         let replaced = (lang: activeLang, confirmed: languageConfirmed)
         let format = recognizer?.format
         generation += 1
         let gen = generation
-        router.detach()
-        resultsTask?.cancel()
-        resultsTask = nil
-        if let old = recognizer {
-            recognizer = nil
-            Task { await old.cancel() }
-        }
-        cloud = CloudSession(replaced: replaced, awaiting: awaiting,
-                             route: translator.ling.hearingRouteID)
+        detachRecognizer()
+        cloud = CloudSession(replaced: replaced, awaiting: awaiting, route: route)
         unconfirmed = []
         segments.removeAll()
         volatileText = ""
@@ -1020,7 +1017,7 @@ final class ListenEngine {
         detection.clearMismatch()
         modelProblem = nil
         let stream = CloudStream(format: format) { [weak self] wav, seconds in
-            guard let self, gen == self.generation else { return nil }
+            guard let self, gen == self.generation, !Task.isCancelled, translator.ling.hearingRouteID == route else { return nil }
             do {
                 let heard: CloudHeard?
                 do {
@@ -1028,16 +1025,16 @@ final class ListenEngine {
                                                       hint: self.cloudHint, sourceLanguage: self.fixedSourceCode)
                 } catch LingClient.Failure.rateLimited where translator.ling.transcribes {
                     try await Task.sleep(for: .seconds(1))
-                    guard gen == self.generation else { return nil }
+                    guard gen == self.generation, translator.ling.hearingRouteID == route else { return nil }
                     heard = try await translator.hear(wav: wav, seconds: seconds, target: self.resolvedTarget,
                                                       hint: self.cloudHint, sourceLanguage: self.fixedSourceCode)
                 }
-                guard gen == self.generation else { return nil }
+                guard gen == self.generation, !Task.isCancelled else { return nil }
                 if (self.cloud?.failures ?? 0) >= 3 { self.setStatus(L("\(self.cloudService ?? "AI") 在听")) }
                 self.cloud?.failures = 0
                 return heard
             } catch {
-                guard gen == self.generation, self.cloud != nil, !(error is CancellationError) else { return nil }
+                guard gen == self.generation, self.cloud != nil, !Task.isCancelled, !(error is CancellationError) else { return nil }
                 debugLog("cloud: hear failed: \(error)")
                 self.cloud?.failures += 1
                 if (self.cloud?.failures ?? 0) >= 3 {
@@ -1065,6 +1062,16 @@ final class ListenEngine {
         setStatus(L("\(cloudService ?? "AI") 在听"))
     }
 
+    private func detachRecognizer() {
+        router.detach()
+        resultsTask?.cancel()
+        resultsTask = nil
+        if let old = recognizer {
+            recognizer = nil
+            Task { await old.cancel() }
+        }
+    }
+
     func stopCloud(useMacForMeeting: Bool = false) {
         guard let back = cloud?.replaced, !Recognition.cloudOnly else { return }
         if useMacForMeeting, Recognition.serverPreferred { serverFellBack = true }
@@ -1082,15 +1089,20 @@ final class ListenEngine {
     func aiServiceChanged() {
         candidates = serverHears || Recognition.cloudOnly
             ? sourceLanguages : sourceLanguages.filter { installedLocales.contains($0.locale) }
+        let route = translator?.ling.hearingRouteID
         guard let previous = cloud else {
-            if serverHears { startCloud() }
+            if serverHears || Recognition.cloudOnly { startCloud(replayHeldAudio: !Recognition.cloudOnly) }
             return
         }
-        let route = translator?.ling.hearingRouteID
         guard route != previous.route else { return }
         if route != nil, serverHears || Recognition.cloudOnly {
             cloud = nil
-            startCloud()
+            startCloud(replayHeldAudio: false)
+        } else if Recognition.cloudOnly {
+            cloud = nil
+            generation += 1
+            detachRecognizer()
+            setStatus(L("请在设置 › AI 服务中配置语音识别"))
         } else {
             stopCloud()
         }
@@ -1152,6 +1164,7 @@ final class ListenEngine {
                 self.maybeCutSentence()
                 self.ticks += 1
                 guard self.ticks % 4 == 0 else { return }
+                if Recognition.cloudOnly, self.cloud?.route != self.translator?.ling.hearingRouteID { self.aiServiceChanged() }
                 self.translateVolatile()
                 self.maybeDetectLanguage()
                 if self.ticks % 20 == 0 { self.checkDictation() }

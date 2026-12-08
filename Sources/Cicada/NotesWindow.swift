@@ -60,7 +60,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
             p.minSize = NSSize(width: Self.minWidth, height: 180)
             p.backgroundColor = .white
             p.contentView = FirstClickHostingView(rootView: NotesWindowView(
-                model: model, engine: model.notes, store: model.store, settings: model.settings,
+                model: model, engine: model.notes, store: model.store, settings: model.settings, ling: model.ling,
                 commands: commands.eraseToAnyPublisher(),
                 setWidth: { [weak self] w, h in self?.resize(width: w, height: h) }))
             p.setFrameAutosaveName(Self.autosave)
@@ -188,13 +188,13 @@ struct NotesWindowView: View {
     @ObservedObject var engine: NotesEngine
     @ObservedObject var store: SessionStore
     @ObservedObject var settings: AppSettings
+    @ObservedObject var ling: LingClient
     let commands: AnyPublisher<NotesWindowController.Command, Never>
     let setWidth: (CGFloat, CGFloat?) -> Void
 
     @State private var tab = "notes"
     @State private var query = ""
     @State private var jumpTo: Double?
-    @State private var keyDraft = ""
     @State private var collapsedAt: Double = 0
     @State private var seenItems: Set<String> = []
     @State private var catchUp = false
@@ -212,6 +212,7 @@ struct NotesWindowView: View {
     private var session: Session? { store.session(store.liveID ?? engine.shownID) }
     private var live: Bool { store.liveID != nil }
     private var heard: Int { session?.lines.count ?? 0 }
+    private var needsNotesSetup: Bool { !ling.notesUsable && (live || heard > 0) }
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -520,7 +521,7 @@ struct NotesWindowView: View {
             if confirmEnd {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("结束这场会议？").font(.system(size: 14, weight: .bold))
-                    Text("已记录 \(NotesEngine.clock(elapsed)) · \(heard) 句。结束后停止收听，并整理一份完整版纪要。")
+                    Text(model.endMeetingMessage(elapsed: elapsed, heard: heard))
                         .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
@@ -551,7 +552,7 @@ struct NotesWindowView: View {
                         SoftButton(name.first?.isASCII == true ? L("改用 \(name) 重新整理") : L("改用\(name)重新整理")) {
                             model.regenerateNotes(id, choice: other.choice)
                         }
-                            .disabled(engine.state == .updating)
+                        .disabled(engine.state == .updating || !ling.notesUsable)
                     }
                     if let id = session?.id {
                         SoftButton(L("在会议记录中查看")) {
@@ -577,7 +578,7 @@ struct NotesWindowView: View {
     private var endedText: String {
         guard session != nil else { return L("现在没有在记录") }
         if engine.state == .updating { return L("会议已结束，正在整理完整版纪要…") }
-        if engine.state == .noKey || engine.notes.isEmpty { return L("会议已结束，文字记录已保存") }
+        if !engine.notes.final || engine.notes.isEmpty { return L("会议已结束，文字记录已保存") }
         return L("会议已结束，完整版纪要已整理好 · ") + targetName(model.notesLanguageCode(session?.id ?? ""))
     }
 
@@ -585,38 +586,41 @@ struct NotesWindowView: View {
 
     @ViewBuilder
     private var banner: some View {
-        if live, model.translationHealth.googleOff, model.translationHealth.sentencesUntranslated,
-           engine.state != .invalidKey, !model.ling.aiCheck.localNetworkDenied {
-            let notesWait = [.unreachable, .updating].contains(engine.state) && model.ling.aiCheck.failure?.reason == .unreachable
-            StatusLine(tone: .waiting, text: notesWait ? L("译文和纪要等 \(serviceLabel) 恢复 · 字幕先显示原文")
-                                                       : L("译文等 \(serviceLabel) 恢复 · 字幕先显示原文"))
+        if needsNotesSetup {
+            StatusLine(tone: .needsYou, text: model.notesSetupMessage, action: aiSettingsAction)
+        } else if live, model.translationHealth.googleOff, model.translationHealth.sentencesUntranslated,
+                  !ling.aiCheck.localNetworkDenied, !settings.aiConfig.notesApart || !notesUnreachable {
+            let sharedOutage = !settings.aiConfig.notesApart && notesUnreachable
+            StatusLine(tone: .waiting, text: sharedOutage ? L("译文和纪要等 \(ling.serviceLabel) 恢复 · 字幕先显示原文")
+                                                          : L("译文等 \(ling.serviceLabel) 恢复 · 字幕先显示原文"),
+                       action: aiSettingsAction)
         } else {
             serviceBanner
         }
     }
 
+    private var aiSettingsAction: (String, () -> Void) {
+        (L("AI 服务…"), { model.openSettings(.ai) })
+    }
+
+    private var notesUnreachable: Bool {
+        let result = settings.aiConfig.notesApart ? ling.aiCheck.notes?.reason : ling.aiCheck.failure?.reason
+        return engine.state == .unreachable || (engine.state == .updating && result == .unreachable)
+    }
+
     @ViewBuilder
     private var serviceBanner: some View {
         switch engine.state {
-        case .noKey where session?.lines.isEmpty == false || live:
-            keyEntry
-        case .invalidKey:
-            StatusLine(tone: .needsYou, text: lastCovered > 0 ? L("key 失效了 · 纪要停在 \(NotesEngine.clock(lastCovered))")
-                                                              : L("key 失效了 · 纪要等新的 key"),
-                       action: (L("换 key"), { model.openSettings(.ai) }))
         case .rateLimited where live:
-            StatusLine(tone: .waiting, text: L("\(serviceLabel) 很忙 · 纪要稍后补上，字幕照常"))
-        case .unreachable where live && model.ling.aiCheck.failure?.reason == .unreachable,
-             .updating where live && model.ling.aiCheck.failure?.reason == .unreachable:
-            if model.ling.aiCheck.localNetworkDenied {
-                StatusLine(tone: .needsYou, text: L("连不上 \(serviceLabel) · 缺本地网络权限"),
+            StatusLine(tone: .waiting, text: L("\(notesServiceLabel) 很忙 · 纪要稍后补上，字幕照常"))
+        case .unreachable, .updating:
+            if live && notesUnreachable && !settings.aiConfig.notesApart && ling.aiCheck.localNetworkDenied {
+                StatusLine(tone: .needsYou, text: L("连不上 \(notesServiceLabel) · 缺本地网络权限"),
                            action: (L("去开启"), { model.openLocalNetworkSettings() }))
-            } else {
-                StatusLine(tone: .waiting, text: Recognition.cloudOnly
-                           ? L("字幕和纪要等 \(serviceLabel) 恢复 · 连上后自动继续")
-                           : lastCovered > 0 ? L("纪要等 \(serviceLabel) 恢复 · 停在 \(NotesEngine.clock(lastCovered))，字幕照常")
-                                             : L("纪要等 \(serviceLabel) 恢复 · 字幕照常"),
-                           action: model.canSwitchToLing ? (L("改用 Ling"), { model.switchToLing() }) : nil)
+            } else if live && notesUnreachable {
+                StatusLine(tone: .waiting, text: lastCovered > 0
+                           ? L("纪要等 \(notesServiceLabel) 恢复 · 停在 \(NotesEngine.clock(lastCovered))")
+                           : L("纪要等 \(notesServiceLabel) 恢复"), action: aiSettingsAction)
             }
         case .failed where live:
             StatusLine(tone: .info, text: L("这轮纪要没写好 · 下轮自动补上"))
@@ -652,7 +656,10 @@ struct NotesWindowView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentPale))
     }
 
-    private var serviceLabel: String { model.ling.serviceLabel }
+    private var notesServiceLabel: String {
+        let config = settings.aiConfig
+        return config.notesApart ? (config.forNotes.base?.host ?? ling.serviceLabel) : ling.serviceLabel
+    }
 
     private var behind: Int {
         guard live, let s = session, lastCovered > 0, elapsed - lastCovered >= 120 else { return 0 }
@@ -663,66 +670,13 @@ struct NotesWindowView: View {
         guard let s = session, engine.notes.covered > 0, engine.notes.covered <= s.lines.count else { return 0 }
         return s.lines[engine.notes.covered - 1].t
     }
-
-
-    private var untranslated: Bool {
-        live && model.translationHealth.googleDown && model.translationHealth.sentencesUntranslated
-    }
-
-    private var keyEntry: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            let p = model.ling.provider
-            if untranslated {
-                Text("连不上翻译，新字幕暂时只有原文").font(.system(size: 15, weight: .bold))
-                Text(p.id == .ling ? L("填 Ling key 后不用代理也能翻译，还会整理出纪要。")
-                                   : L("填好 \(p.name) 的 key 后用它翻译，还会整理出纪要。"))
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineSpacing(2)
-            } else {
-                Text(Recognition.cloudOnly ? L("识别语音和生成纪要需要 Ling key") : L("生成纪要需要 API key")).font(.system(size: 15, weight: .bold))
-                Text(Recognition.cloudOnly
-                     ? L("填好 \(p.name) 的 key 后，立即开始识别语音、出双语字幕和实时纪要。")
-                     : L("文字记录仍在保存。填好 \(p.name) 的 key 后，会从头整理出整场纪要。"))
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineSpacing(2)
-            }
-            HStack(spacing: 8) {
-                SecureField("sk-…", text: $keyDraft)
-                    .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
-                    .padding(.horizontal, 10).frame(height: 34)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.white))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1))
-                    .onSubmit(saveKey)
-                SoftButton(L("保存并开始"), dark: true, action: saveKey)
-            }
-            HStack(spacing: 16) {
-                if let site = model.ling.provider.site {
-                    Button(L("获取 \(model.ling.provider.name) key ↗")) { NSWorkspace.shared.open(site) }
-                }
-                if untranslated {
-                    Button(L("怎么设置代理 ↗")) { NSWorkspace.shared.open(ProxyProbe.helpURL) }
-                }
-            }
-            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Palette.raised))
-    }
-
-    private func saveKey() {
-        let k = keyDraft
-        keyDraft = ""
-        Task {
-            await model.ling.setKey(k)
-            if model.ling.usable { model.notes.updateNow() }
-        }
-    }
-
     // MARK: Content
 
     @ViewBuilder
     private var notesPane: some View {
         if !engine.notes.isEmpty {
             notesScroll
-        } else if engine.state == .noKey || engine.state == .invalidKey {
+        } else if needsNotesSetup {
             Spacer()
         } else if (live && heard > 0 && engine.state == .updating)
                     || (session != nil && engine.generatingID == session?.id) {
@@ -890,7 +844,7 @@ struct NotesWindowView: View {
                     }
                 }
             } else {
-                Text(currentTopic?.title ?? (!live ? L("还没有纪要") : heard == 0 ? L("正在听") : L("正在生成纪要…")))
+                Text(currentTopic?.title ?? (!live || !ling.notesUsable ? L("还没有纪要") : heard == 0 ? L("正在听") : L("正在生成纪要…")))
                     .font(.system(size: 17, weight: .bold)).lineLimit(2)
                 if addedCount.points == 0 && addedCount.topics == 0, let last = currentTopic?.points.last {
                     Text(last).font(.system(size: 13)).foregroundStyle(Palette.secondary).lineLimit(2)
@@ -909,6 +863,8 @@ struct NotesWindowView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                } else if needsNotesSetup {
+                    SoftButton(L("AI 服务…")) { model.openSettings(.ai) }
                 } else if collapsedAt > 0 || live {
                     Text(L("收起 \(span) · ") + (live ? L("还在讲这个") : L("没有新内容")))
                         .font(.system(size: 12)).foregroundStyle(Palette.tertiary)

@@ -24,11 +24,11 @@ struct VoiceSection: View {
                 chip
             }
             .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 46)
-            if !ling.usable { keyNudge }
+            if !ling.speaks && (settings.aiConfig.hasVoices || ling.provider.id == .custom) { voiceNudge }
             if model.voicePickerOpen { picker.padding(.horizontal, 16).padding(.bottom, 14) }
         }
         .sheet(isPresented: $recording) {
-            VoiceCloneSheet(model: model, settings: settings, language: language) { saved in
+            VoiceCloneSheet(model: model, settings: settings, ling: ling, language: language) { saved in
                 recording = false
                 if saved {
                     cloneVersion += 1
@@ -80,12 +80,12 @@ struct VoiceSection: View {
         }
     }
 
-    private var keyNudge: some View {
+    private var voiceNudge: some View {
         HStack(spacing: 10) {
-            Text(ling.provider.id == .ling ? L("填入 Ling key：声音更自然，还能用你自己的声音") : L("填好 AI 服务的 key，声音更自然"))
+            Text(settings.aiConfig.hasVoices ? L("\(ling.provider.name) 暂不能出声音，用本机声音") : L("没填声音模型，用本机声音"))
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)
             Spacer(minLength: 6)
-            Button("去填写") { model.settingsSection = .ai }.buttonStyle(.plain)
+            Button("打开设置") { model.openSettings(.ai) }.buttonStyle(.plain)
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
@@ -133,7 +133,7 @@ struct VoiceSection: View {
                 playButton(v.id, highlighted: selected, enabled: usable) { model.previewVoice(v.id, language: language) }
                 Text(v.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     .frame(width: 88, alignment: .leading)
-                Text(usable ? v.tags.prefix(2).joined(separator: " · ") + (v.id.hasPrefix("ming:") ? " · Ming" : "") : L("需要 key"))
+                Text(usable ? v.tags.prefix(2).joined(separator: " · ") + (v.id.hasPrefix("ming:") ? " · Ming" : "") : L("暂不可用"))
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
                 Spacer(minLength: 6)
                 Text(v.needsKey ? L("慢约 1 秒") : L("最快")).font(.system(size: 11)).foregroundStyle(Palette.tertiary)
@@ -172,6 +172,7 @@ struct VoiceSection: View {
     private var cloneRow: some View {
         let has = VoiceReference.exists && cloneVersion >= 0
         let selected = chosen == "clone"
+        let canRecord = ling.clones && !Recognition.cloudOnly
         if !ling.provider.clones {
             HStack(spacing: 10) {
                 ZStack {
@@ -184,7 +185,7 @@ struct VoiceSection: View {
                     Text("只有 Ling 能用你自己的声音").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
                 }
                 Spacer(minLength: 6)
-                SoftButton(L("去换成 Ling")) { model.settingsSection = .ai }
+                SoftButton(L("打开设置")) { model.openSettings(.ai) }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Palette.raised)
@@ -205,7 +206,7 @@ struct VoiceSection: View {
                     HStack(spacing: 4) {
                         Text("已录 \(Int(VoiceReference.duration.rounded())) 秒 · \(VoiceReference.savedIsSlow ? L("读得偏慢") : cloneNote)")
                         Text("·")
-                        Button("重录") { recording = true }.buttonStyle(.plain).underline()
+                        Button("重录") { recording = true }.buttonStyle(.plain).underline().disabled(!canRecord)
                         Button("删除") {
                             VoiceReference.remove()
                             for (k, v) in settings.speakVoices where v == "clone" { settings.speakVoices[k] = nil }
@@ -214,6 +215,10 @@ struct VoiceSection: View {
                         .buttonStyle(.plain).underline()
                     }
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
+                } else if !ling.clones {
+                    Text("请在设置 › AI 服务中配置支持声音克隆的服务").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
+                } else if Recognition.cloudOnly {
+                    Text("此 Mac 不支持本机语音识别").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
                 } else {
                     Text("录 15 秒原声，对方听到你的音色，晚约 3 秒").font(.system(size: 11)).foregroundStyle(Palette.tertiary)
                 }
@@ -224,7 +229,7 @@ struct VoiceSection: View {
                     .buttonStyle(.plain).disabled(!ling.clones)
                     .accessibilityLabel(L("用我自己的声音"))
             } else {
-                SoftButton(L("录制")) { recording = true }.disabled(!ling.clones)
+                SoftButton(L("录制")) { recording = true }.disabled(!canRecord)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -238,8 +243,9 @@ struct VoiceSection: View {
     }
 
     private var footnote: String {
-        if ling.provider.id != .ling { return ling.speaks ? L("\(ling.provider.name) 用不了时，自动换本机声音") : L("这个服务不出声音，用本机声音") }
-        return ling.usable ? L("Ling 不可用时自动换成本机声音") : L("填入 Ling key 后可用 Ming 声音和你自己的声音")
+        if ling.speaks { return L("\(ling.provider.name) 用不了时，自动换本机声音") }
+        if settings.aiConfig.hasVoices || ling.provider.id == .custom { return L("先用本机声音") }
+        return L("这个服务不出声音，用本机声音")
     }
 }
 
@@ -259,6 +265,7 @@ struct Radio: View {
 struct VoiceCloneSheet: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var ling: LingClient
     let language: String
     let onDone: (Bool) -> Void
 
@@ -279,6 +286,9 @@ struct VoiceCloneSheet: View {
         .padding(28)
         .frame(width: 560)
         .background(Color.white)
+        .onChange(of: ling.clones) { _, canClone in
+            if !canClone { onDone(false) }
+        }
         .onDisappear { recorder.cancel(); player?.stop() }
     }
 
@@ -316,7 +326,7 @@ struct VoiceCloneSheet: View {
                     SoftButton(recorder.phase == .idle ? L("开始录") : L("再录一次"), dark: true) {
                         recorder.start(locale: ownLocale, device: model.systemMic.recordingDevice)
                     }
-                    .disabled(!consent)
+                    .disabled(!consent || !ling.clones || Recognition.cloudOnly)
                 }
             }
         }
@@ -361,17 +371,18 @@ struct VoiceCloneSheet: View {
                     title: L("用你的声音说\(targetTitle)"), detail: VoiceCatalog.sample(for: language), tag: L("对方会听到这个")) {
                     playClone()
                 }
+                .disabled(!ling.clones)
             }
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line, lineWidth: 1))
-            if !model.ling.clones {
-                Text("需先在“AI 服务”中填入 Ling key，才能使用你自己的声音。").font(.system(size: 12)).foregroundStyle(Palette.error)
-            }
+            Text(L("试听克隆声音或使用它时，录音样本和对应文字会发给 \(ling.provider.name)。"))
+                .font(.system(size: 12)).foregroundStyle(Palette.secondary)
             Text("听起来不像或有杂音？换个安静的地方重录一次。录音仅保存在本机，可随时删除。")
                 .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
             HStack {
                 SoftButton(L("重录")) { player?.stop(); recorder.start(locale: ownLocale, device: model.systemMic.recordingDevice) }
                 Spacer()
                 SoftButton(L("用这个声音"), dark: true) { save() }
+                    .disabled(!ling.clones)
             }
         }
     }
@@ -416,19 +427,23 @@ struct VoiceCloneSheet: View {
     }
 
     private func playClone() {
-        guard model.ling.clones, let data = try? Data(contentsOf: recorder.url) else { return }
+        guard ling.clones, let data = try? Data(contentsOf: recorder.url) else { return }
         clonePlaying = true
         let ref = (audio: "data:audio/wav;base64," + data.base64EncodedString(), text: recorder.transcript)
         let lang = VoiceCatalog.mingLanguage(for: language)
-        let ling = model.ling
         Task {
+            defer { clonePlaying = false }
+            guard ling.clones else { return }
             await model.speak.speak(VoiceCatalog.sample(for: language), language: language, device: AudioDevices.defaultOutput,
-                                    route: .stream { text in ling.speech(text, voice: nil, reference: ref, language: lang) })
-            clonePlaying = false
+                                    route: .stream { text in
+                                        guard ling.clones else { return AsyncThrowingStream { $0.finish(throwing: LingClient.Failure.noKey) } }
+                                        return ling.speech(text, voice: nil, reference: ref, language: lang)
+                                    })
         }
     }
 
     private func save() {
+        guard ling.clones else { return }
         do {
             try VoiceReference.save(wav: recorder.url, text: recorder.transcript)
             debugLog("voice clone saved \(Int(recorder.seconds)) s")

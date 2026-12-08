@@ -45,4 +45,10 @@ import Testing
         #expect(SpeakScore.parseJudge(#"{"score": 140}"#) == nil)
         #expect(SpeakScore.parseJudge("no json") == nil)
     }
+
+    @Test func failureReportIncludesTranslationFailureReasons() {
+        var result = SpeakTestResult()
+        result.fallbacks = ["ling:parse", "google:network"]
+        #expect(result.report.contains("translation failures: ling:parse, google:network"))
+    }
 }

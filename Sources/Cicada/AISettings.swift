@@ -34,6 +34,11 @@ struct AISettingsView: View {
 
     private var provider: AIProvider { settings.provider }
     private var name: String { provider.name }
+    private var hearingService: String? {
+        Recognition.cloudOnly || ling.transcribes ? ling.hearingServiceName : nil
+    }
+    private var usesOmlxASR: Bool { ling.standaloneTranscription?.provider == .omlx }
+    private var usesIntegratedASR: Bool { hearingService != nil && !ling.transcribes && ling.hearsAudio }
 
     @State private var open: Set<String> = []
 
@@ -537,7 +542,7 @@ struct AISettingsView: View {
     private var model_: AppModel { model }
 
     private var textFacts: String {
-        var parts = [ling.aiCheck.failure == nil ? L("能写纪要") : L("纪要写不了")]
+        var parts = [ling.notesUsable && !ling.aiCheck.notesFailed ? L("能写纪要") : L("纪要写不了")]
         if let t = ling.aiCheck.translate { parts.append(t.thinks ? L("会先思考") : L("不思考")) }
         return parts.joined(separator: " · ")
     }
@@ -592,18 +597,24 @@ struct AISettingsView: View {
         let host = (settings.aiCustomHearBase.isEmpty ? c.base : AIProvider.customBase(settings.aiCustomHearBase))?.host ?? textHost
 
         let mode = omlx ? "omlx" : own ? "own" : "mac"
+        let defaultMode = !Recognition.cloudOnly ? L("本机") : provider.hearsAudio ? name : L("AI 服务")
+        let defaultDot = !Recognition.cloudOnly || usesIntegratedASR ? Palette.ok : Color(white: 0.75)
+        let detail: String = if omlx, usesOmlxASR { L("使用本机 oMLX 转写；翻译仍用上方所选模型") }
+            else if own, hearingService != nil { L("会议的声音会发到 \(host)") }
+            else if omlx || own { Recognition.cloudOnly ? L("请在设置 › AI 服务中配置语音识别") : L("还没填好") }
+            else if usesIntegratedASR { L("识别和翻译一步完成") }
+            else if Recognition.cloudOnly { L("请在设置 › AI 服务中配置语音识别") }
+            else { L("更快，不花钱，声音不出这台 Mac") }
         let options: [(id: String, title: String)] = provider.id == .custom
-            ? [("mac", L("本机")), ("omlx", "oMLX"), ("own", L("自建服务"))]
-            : [("mac", L("本机")), ("omlx", "oMLX")]
+            ? [("mac", defaultMode), ("omlx", "oMLX"), ("own", L("自建服务"))]
+            : [("mac", defaultMode), ("omlx", "oMLX")]
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Circle().fill(omlx ? (omlxCheck == .verified ? Palette.ok : omlxCheck == nil || omlxCheck == .unknownType ? Color(white: 0.75) : Palette.error) : own ? (hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error) : Palette.ok)
+                Circle().fill(omlx ? (omlxCheck == .verified ? Palette.ok : omlxCheck == nil || omlxCheck == .unknownType ? Color(white: 0.75) : Palette.error) : own ? (hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error) : defaultDot)
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("语音识别").font(.system(size: 13)).foregroundStyle(Palette.ink)
-                    Text(omlx ? L("使用本机 oMLX 转写；翻译仍用上方所选模型")
-                         : own ? L("会议的声音会发到 \(host)；连不上时用本机")
-                         : L("更快，不花钱，声音不出这台 Mac"))
+                    Text(detail)
                         .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -951,7 +962,9 @@ struct AISettingsView: View {
         case .ok(let s): ling.aiCheck.busy ? L("\(name) 现在很忙") : AICheckSummary.text(ling.aiCheck).map { "\(settings.textModel) · \($0)" }
             ?? L("\(settings.textModel) · 响应约 \(String(format: "%.1f", s)) 秒")
         case .invalid, .unreachable: nil
-        case .none: Recognition.cloudOnly ? L("填入 Ling key 后才能识别语音、出字幕和纪要") : L("不填 key 时，字幕和翻译仍可正常使用")
+        case .none:
+            if Recognition.cloudOnly, hearingService == nil { L("请在设置 › AI 服务中配置语音识别") }
+            else { nil }
         default: nil
         }
     }
@@ -963,21 +976,21 @@ struct AISettingsView: View {
         let down = ling.hasKey && [.unreachable, .badAddress, .invalidKey, .mgmtKey, .noCredit].contains(reason)
         let on = ling.usable && !down
         let textOn = on && reason != .noModel
-        let notesOn = textOn && reason != .noJSON
+        let notesReason = ling.aiCheck.notes == nil ? reason : ling.aiCheck.notes?.reason
+        let notesOn = ling.notesUsable && (notesReason == nil || notesReason == .busy)
         let uses = L("用 \(name)")
         let later = down ? (reason == .unreachable ? L("连上 \(name) 后可用") : L("换好 key 后可用")) : L("填好 key 后可用")
-        if notesOn, ling.aiCheck.busy {
+        if notesOn, ling.aiCheck.busy || notesReason == .busy {
             usageRow(L("实时纪要"), tag: L("很忙"), style: .warn, note: L("会自动重试，纪要可能晚一点"))
         } else {
-            usageRow(L("实时纪要"), tag: notesOn ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: notesOn ? .ok : .off,
-                     note: notesOn ? L("会中每 45 秒更新") : reason == .noJSON ? L("这个服务不支持 JSON") : reason == .noModel ? L("换一个模型后可用") : later)
+            usageRow(L("实时纪要"), tag: notesOn ? uses : ling.hasNotesKey ? L("暂不可用") : L("还没填好"), style: notesOn ? .ok : .off,
+                     note: notesOn ? L("会中每 45 秒更新") : notesReason == .noJSON ? L("这个服务不支持 JSON") : notesReason == .noModel ? L("换一个模型后可用") : L("配置 AI 服务后可生成纪要"))
         }
         if provider.id == .chatgptSubscription {
             usageRow(L("翻译"), tag: textOn ? uses : ling.hasKey ? L("暂不可用") : L("需要登录"), style: textOn ? .ok : .off,
                      note: textOn ? L("整句发送识别后的文字；不会转发给 Google") : L("登录 ChatGPT 后可用；不可用时不会转发文字"))
-        } else if Recognition.cloudOnly {
-            usageRow(L("翻译"), tag: textOn ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: textOn ? .ok : .off,
-                     note: textOn ? L("随语音识别一步翻出；不行时换 Google") : later)
+        } else if usesIntegratedASR {
+            usageRow(L("翻译"), tag: uses, style: .ok, note: L("随语音识别一步翻出；不行时换 Google"))
         } else if !textOn, model.translationHealth.googleDown {
             usageRow(L("翻译"), tag: L("连不上"), style: .warn, note: L("填好 key 后用 \(name) 翻译"))
         } else {
@@ -994,21 +1007,24 @@ struct AISettingsView: View {
         let speaks = ling.speaks && !down
         usageRow(L("同传声音"), tag: speaks ? uses : L("本机"), style: speaks ? .ok : .off, note: voiceNote(down: down))
         if provider.clones {
-            usageRow(L("你自己的声音"), tag: on ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: on ? .ok : .off,
-                     note: on ? L("录一段，让对方听到你的音色") : later)
+            let clones = ling.clones && !down
+            let hasReferenceOrCanRecord = VoiceReference.exists || !Recognition.cloudOnly
+            let available = clones && hasReferenceOrCanRecord
+            usageRow(L("你自己的声音"), tag: available ? uses : L("暂不可用"), style: available ? .ok : .off,
+                     note: !clones ? L("请在设置 › AI 服务中配置支持声音克隆的服务")
+                         : !hasReferenceOrCanRecord ? L("此 Mac 不支持本机语音识别")
+                         : Recognition.cloudOnly ? L("你的音色") : L("录一段，让对方听到你的音色"))
         } else {
             usageRow(L("你自己的声音"), tag: L("只有 Ling"), style: .ling, note: L("换用 Ling 才有"))
         }
-        if settings.aiOmlxRecognize {
-            usageRow(L("语音识别"), tag: "oMLX", style: .off,
-                     note: L("Whisper 在本机转写；识别后的文字由所选模型翻译"), divider: false)
+        if let service = hearingService {
+            let note = usesOmlxASR ? L("使用本机 oMLX 转写；翻译仍用上方所选模型")
+                : usesIntegratedASR ? L("识别和翻译一步完成") : L("会议的声音会发给你的服务识别。")
+            let style: TagStyle = usesOmlxASR ? (omlxCheck == .verified ? .ok : .off) : (down && usesIntegratedASR ? .warn : .ok)
+            usageRow(L("语音识别"), tag: service, style: style, note: note, divider: false)
         } else if Recognition.cloudOnly {
-            if provider.hearsAudio {
-                usageRow(L("语音识别"), tag: on ? uses : ling.hasKey ? L("暂不可用") : L("需要 key"), style: on ? .ok : .off,
-                         note: on ? L("识别和翻译一步完成") : later, divider: false)
-            } else {
-                usageRow(L("语音识别"), tag: L("只有 Ling"), style: .ling, note: L("换用 Ling 才有"), divider: false)
-            }
+            usageRow(L("语音识别"), tag: L("暂不可用"), style: .off,
+                     note: L("请在设置 › AI 服务中配置语音识别"), divider: false)
         } else {
             usageRow(L("语音识别"), tag: L("本机"), style: .off, note: L("更快，不花钱"), divider: false)
         }
@@ -1020,8 +1036,9 @@ struct AISettingsView: View {
             if let last = ling.lastVoice { return last.ok ? L("上次同传时正常") : L("上次同传没出声，用了本机声音") }
             return provider.id == .ling ? L("Ming 的声音") : (settings.aiConfig.voiceModel ?? "")
         }
-        if !ling.usable { return L("没有 key 时用本机声音") }
-        return provider.id == .custom ? L("没填声音模型，用本机声音") : L("\(name) 暂不能出声音，用本机声音")
+        if settings.aiConfig.hasVoices, !ling.hasKey { return L("没有 key 时用本机声音") }
+        if provider.id == .custom, !settings.aiConfig.hasVoices { return L("没填声音模型，用本机声音") }
+        return L("\(name) 暂不能出声音，用本机声音")
     }
 
     private enum TagStyle { case ok, off, ling, warn }
@@ -1074,31 +1091,41 @@ struct AISettingsView: View {
     }
 
     private var footnote: String {
-        if provider.id == .omlx {
-            return settings.aiOmlxRecognize
-                ? L("整句翻译、纪要和语音识别都由本机 oMLX 处理；实时字幕的半句译文仍由 Google 翻译。")
-                : L("整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。")
-        }
-        if settings.aiOmlxRecognize {
-            return L("会议语音发送到本机 oMLX 转写；识别后的文字由所选模型翻译。")
-        }
-        if provider.id == .opencodeGo {
-            return L("OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode，语音识别和录音留在这台 Mac。")
-        }
-        if provider.id == .chatgptSubscription {
-            return L("翻译和纪要会把识别后的文字发送给 OpenAI；语音识别和录音留在这台 Mac。ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。")
-        }
-        if Recognition.cloudOnly, provider.id != .custom {
+        if usesIntegratedASR, provider.id == .ling {
             return L("一小时会议约 ¥0.15–1（目前优惠价）。说话的声音分段发给 Ling 识别和翻译；会议录音和文字记录只存在这台 Mac 上。")
         }
+        let audio: String
+        if usesOmlxASR {
+            audio = L("会议语音发送到本机 oMLX 转写；识别后的文字由所选模型翻译。")
+        } else if hearingService != nil {
+            audio = L("会议的声音会发给你的服务识别。")
+        } else if Recognition.cloudOnly {
+            audio = L("请在设置 › AI 服务中配置语音识别")
+        } else {
+            audio = L("声音只在本机识别")
+        }
+        if provider.id == .omlx {
+            return usesOmlxASR
+                ? L("整句翻译、纪要和语音识别都由本机 oMLX 处理；实时字幕的半句译文仍由 Google 翻译。")
+                : L("整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。") + " " + audio
+        }
+        if provider.id == .opencodeGo {
+            return L("OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode。") + " " + audio
+        }
+        if provider.id == .chatgptSubscription {
+            return L("翻译和纪要会把识别后的文字发送给 OpenAI；ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。") + " " + audio
+        }
         switch provider.id {
-        case .ling: return L("一小时会议约 ¥0.15–1（目前优惠价）。发出去的只有文字（用你自己的声音时还有那段录音），语音识别留在本机。")
+        case .ling where hearingService == nil && !Recognition.cloudOnly:
+            return L("一小时会议约 ¥0.15–1（目前优惠价）。发出去的只有文字（用你自己的声音时还有那段录音），语音识别留在本机。")
         case .custom:
             let nearby = settings.aiConfig.base.map { AIProvider.isNearby($0.absoluteString) } ?? false
             let cost = nearby ? L("跑在你自己的机器上，不按量计费。") : L("费用以这个服务为准。")
-            if settings.aiCustomOnly { return cost + L("会议的语音和文字只发给 \(customHosts)，不经过 Google 等外部服务。") }
-            return cost + (settings.aiConfig.transcribes ? L("会议的声音会发给你的服务识别。") : L("发出去的只有文字，语音识别留在本机。"))
-        default: return L("按所选模型计费。发出去的只有文字，语音识别留在本机。")
+            if settings.aiCustomOnly, hearingService != nil { return cost + L("会议的语音和文字只发给 \(customHosts)，不经过 Google 等外部服务。") }
+            return cost + " " + audio
+        default:
+            return hearingService == nil && !Recognition.cloudOnly ? L("按所选模型计费。发出去的只有文字，语音识别留在本机。")
+                : L("费用以这个服务为准。") + " " + audio
         }
     }
 }

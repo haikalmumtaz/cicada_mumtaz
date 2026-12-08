@@ -134,6 +134,11 @@ final class NotesEngine: ObservableObject {
         self.store = store
     }
 
+    private var credentialBlock: State? {
+        if !ling.hasNotesKey { return .noKey }
+        return ling.notesKeyInvalid ? .invalidKey : nil
+    }
+
     var glossary: [String] {
         notes.terms.prefix(30).map { t in
             t.heard.isEmpty ? "\(t.name) (\(t.note))" : "\(t.name) (\(t.note); misheard as \(t.heard.joined(separator: ", ")))"
@@ -145,7 +150,7 @@ final class NotesEngine: ObservableObject {
         shownID = id
         notes = store.session(id)?.notes ?? MeetingNotes()
         fresh = []
-        state = ling.hasKey ? .idle : .noKey
+        state = credentialBlock ?? .idle
         lastAttempt = Date()
         timer?.invalidate()
         let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
@@ -202,11 +207,12 @@ final class NotesEngine: ObservableObject {
     }
 
     private func tick() {
-        if (state == .noKey || state == .invalidKey), ling.usable, ling.keyState != .checking { state = .idle }
-        if state == .idle, !ling.hasKey { state = .noKey }
-        if state == .noKey || state == .idle, ling.hasKey, ling.keyState == .invalid { state = .invalidKey }
-        if state == .unreachable, ling.aiCheck.failure?.reason != .unreachable { state = .idle }
         guard let id = sessionID, !inFlight else { return }
+        if let blocked = credentialBlock {
+            if state != blocked { state = blocked }
+            return
+        }
+        if state == .noKey || state == .invalidKey { state = .idle }
         guard let s = store.session(id), s.lines.count > notes.covered else { return }
         let due = notes.isEmpty ? (s.lines.count >= 3 || Date().timeIntervalSince(lastAttempt) > 20)
                                 : Date().timeIntervalSince(lastAttempt) >= Self.interval
@@ -222,12 +228,7 @@ final class NotesEngine: ObservableObject {
             if fresh { pendingRewrite = id }
             return
         }
-        guard let session = store.session(id), !session.lines.isEmpty else { if final { finalDone?(id) }; return }
-        guard ling.hasKey else { state = .noKey; if final { finalDone?(id) }; return }
         inFlight = true
-        lastAttempt = Date()
-        state = .updating
-        if final { generatingID = id }
         defer {
             inFlight = false
             if final, generatingID == id { generatingID = nil }
@@ -241,6 +242,11 @@ final class NotesEngine: ObservableObject {
                 Task { await update(next, final: false, fresh: true) }
             }
         }
+        guard let session = store.session(id), !session.lines.isEmpty else { return }
+        if let blocked = credentialBlock { state = blocked; return }
+        lastAttempt = Date()
+        state = .updating
+        if final { generatingID = id }
 
         let lines = Array(session.lines.prefix(upto ?? session.lines.count))
         let base = final || fresh ? MeetingNotes() : (id == shownID ? notes : session.notes ?? MeetingNotes())

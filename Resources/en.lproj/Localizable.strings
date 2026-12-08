@@ -911,7 +911,28 @@
 "默认输出" = "Default output";
 "麦克风几乎没收到声音：检查系统设置里的输入设备" = "The microphone heard almost nothing: check the input device in System Settings";
 "没听出说了什么：靠近麦克风再说一次" = "Couldn't make out the words: move closer to the mic and try again";
-"翻译没有成功：检查网络，或稍后再试" = "Translation failed: check your network or try again later";
+"翻译没有成功：检查 AI 服务设置，或稍后再试" = "Translation failed: check AI service settings or try again later";
+
+/* AI Service guidance */
+"请在设置 › AI 服务中配置语音识别" = "Set up speech recognition in Settings › AI Service";
+"请先在 AI 服务中登录并授权 ChatGPT" = "Sign in to ChatGPT and grant access in AI Service";
+"与原话比对" = "Compared with the original";
+"没有核对结果" = "No check result";
+"可选择只显示原文字幕" = "Choose whether to show only original subtitles";
+"根据对话推测，点一下可以改" = "Inferred from the conversation. Click to edit.";
+"根据对话推测" = "Inferred from the conversation";
+"根据对话推测：%@" = "Inferred from the conversation: %@";
+"正在从对话里找名字…" = "Looking for names in the conversation…";
+"配置 AI 服务后可生成纪要" = "Set up an AI service to generate notes";
+"会议的声音会发到 %@" = "Meeting audio is sent to %@";
+"试听克隆声音或使用它时，录音样本和对应文字会发给 %@。" = "Previewing or using the cloned voice sends the voice sample and its transcript to %@.";
+"已记录 %@ · %lld 句。结束后停止收听。" = "Recorded %@ · %lld lines. Ending stops listening.";
+"纪要等 %@ 恢复" = "Notes will resume when %@ is back";
+"纪要等 %@ 恢复 · 停在 %@" = "Notes wait for %1$@ · stopped at %2$@";
+"请在设置 › AI 服务中配置支持声音克隆的服务" = "Set up a service that supports voice cloning in Settings › AI Service";
+"剪贴板里没有 key，请先去 %@ 复制。" = "No key on the clipboard. Copy one from %@ first.";
+"OpenCode Go 主要面向编码代理；官方未承诺会议翻译会计入订阅额度。识别后的文字会发送给 OpenCode。" = "OpenCode Go is designed primarily for coding agents; meeting translation may not be covered by the subscription. Recognized text is sent to OpenCode.";
+"翻译和纪要会把识别后的文字发送给 OpenAI；ChatGPT 不可用时不会把文字转发给 Google；半句等说完再翻译。" = "Translation and notes send recognized text to OpenAI. If ChatGPT is unavailable, text isn't forwarded to Google. Translation waits until the sentence is complete.";
 "没有合成出声音：换一个声音再试" = "No voice came out: try another voice";
 "声音没进虚拟麦克风：点“再试音”或重新让系统认出它" = "Nothing reached the virtual microphone: have the system load it again";
 "「声音输出到」是「%@」，对方只能听到虚拟麦克风里的声音" = "The voice goes to “%@”; they only hear the virtual microphone";

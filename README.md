@@ -97,7 +97,7 @@ Click **Share…** to generate a link to the notes (optionally including the ful
 
 ## Privacy & Permissions
 
-**Apple silicon Macs**: Recording and speech recognition run on your computer; audio never leaves it. Only the recognized text is sent out (for translation and meeting notes). Exceptions: the lines you speak during interpreting with a Ling key configured, clicking **Use Ling for Now**, or switching to a self-hosted service in **Settings › AI Service** will send audio to the corresponding service. Without an API key, live subtitles, translation, meeting records, and interpreting all work for free. Live notes, one-step voice translation, and voice cloning require your own Ling (Ant Group's LLM service) API key. An hour of meetings costs roughly ¥0.15 to ¥1 RMB, and Ling provides ¥10 of free credit every month, enough for 10 to 50 hours.
+**Apple silicon Macs**: Speech recognition runs on the Mac by default. Translation and notes use the text service selected in **Settings › AI Service**; ChatGPT subscription sign-in does not require a Ling key. A separate recognition service receives audio when configured. Ling's combined recognition and translation and voice cloning are Ling-specific; standard interpreting can use built-in Mac voices.
 
 **iPhone and iPad**: Like Apple silicon Macs, recording and speech recognition run on the device; only the recognized text is sent out (for translation and notes). Subtitles, translation and meeting records work without a key; live notes need a Ling key or another AI service.
 

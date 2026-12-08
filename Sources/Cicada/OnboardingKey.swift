@@ -1,6 +1,21 @@
 import AppKit
 import SwiftUI
 
+@MainActor private extension LingClient {
+    var onboardingTextConnected: Bool {
+        if case .ok = keyState { return true }
+        return false
+    }
+
+    var onboardingASR: String? {
+        Recognition.cloudOnly || transcribes ? hearingServiceName : nil
+    }
+
+    var onboardingAIReady: Bool {
+        onboardingTextConnected || transcribes || (notesUsable && (notesHasOwnKey || !usable))
+    }
+}
+
 struct OnboardingKeyStep: View {
     @ObservedObject var model: AppModel
     @ObservedObject var ling: LingClient
@@ -10,6 +25,7 @@ struct OnboardingKeyStep: View {
     @State private var clipboardEmpty = false
     @State private var keyHint: (text: String, service: AIProvider.Kind?, key: String)?
     private var other: Bool { settings.provider.id != .ling }
+    private var inlinePreset: Bool { Self.others.contains(settings.provider) }
 
     private static let others: [AIProvider] = [.openrouter, .zenmux, .openai]
 
@@ -17,18 +33,19 @@ struct OnboardingKeyStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if other && !skipping {
+            if other || skipping || !ling.onboardingTextConnected && ling.onboardingAIReady {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("用其他服务").font(.system(size: 26, weight: .bold)).foregroundStyle(Palette.ink)
-                    Text("纪要和翻译都能用，模型已经选好。").font(.system(size: 14)).foregroundStyle(Palette.secondary)
+                    Text("AI 服务").font(.system(size: 26, weight: .bold)).foregroundStyle(Palette.ink)
+                    if !skipping {
+                        Text(settings.provider.name).font(.system(size: 14)).foregroundStyle(Palette.secondary)
+                    }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("接上 Ling，一个 key 用上全部功能").font(.system(size: 26, weight: .bold)).foregroundStyle(Palette.ink)
+                    Text("接 Ling").font(.system(size: 26, weight: .bold)).foregroundStyle(Palette.ink)
                     HStack(spacing: 6) {
-                        let items = Recognition.cloudOnly
-                            ? [L("实时翻译字幕"), L("实时纪要"), L("自然的同传声音"), L("用你自己的声音")]
-                            : [L("实时纪要"), L("更准的翻译"), L("自然的同传声音"), L("用你自己的声音")]
+                        let items = [Recognition.cloudOnly ? L("实时翻译字幕") : L("更准的翻译"), L("实时纪要"), L("自然的同传声音")]
+                            + (Recognition.cloudOnly && !VoiceReference.exists ? [] : [L("用你自己的声音")])
                         ForEach(items, id: \.self) { item in
                             Text("✓ " + item).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ok)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -37,36 +54,43 @@ struct OnboardingKeyStep: View {
                     }
                 }
             }
-            if case .ok = ling.keyState { connected } else if skipping { withoutKey } else if other { otherEntry } else { entry }
-            if !skipping, !isConnected {
-                HStack(spacing: 10) {
-                    if other {
+            if ling.onboardingAIReady { connected }
+            else if skipping || (other && !inlinePreset) { withoutKey }
+            else if other { otherEntry }
+            else { entry }
+            HStack(spacing: 10) {
+                if !skipping, !ling.onboardingAIReady {
+                    if inlinePreset {
                         Button(L("‹ 还是用 Ling")) { switchTo(.ling) }.buttonStyle(.plain)
                             .font(.system(size: 12)).foregroundStyle(Palette.secondary)
-                    } else {
+                    } else if !other {
                         Text("Ling 每月赠送 ¥10 额度").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accentInk)
                             .padding(.horizontal, 9).padding(.vertical, 3)
                             .background(Capsule().fill(Palette.accentPale))
                         Text("约够 10–50 小时会议")
                             .font(.system(size: 12)).foregroundStyle(Palette.secondary)
-                        Spacer()
-                        if !Recognition.cloudOnly {
-                            Button(L("用不了 Ling？")) { switchTo(.openrouter) }.buttonStyle(.plain)
-                                .font(.system(size: 12)).foregroundStyle(Palette.secondary).underline()
-                        }
                     }
                 }
+                Spacer()
+                Button { model.openSettings(.ai) } label: {
+                    Text("打开设置").font(.system(size: 12)).foregroundStyle(Palette.ink).underline()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("AI 服务"))
             }
         }
+        .onChange(of: settings.aiProvider) { _, _ in clearEntry() }
     }
 
-    private var isConnected: Bool { if case .ok = ling.keyState { true } else { false } }
-
-    private func switchTo(_ p: AIProvider) {
+    private func clearEntry() {
         draft = ""
         clipboardEmpty = false
         keyHint = nil
+    }
+
+    private func switchTo(_ p: AIProvider) {
         guard settings.aiProvider != p.id.rawValue else { return }
+        clearEntry()
         settings.aiProvider = p.id.rawValue
         model.applyAIService()
     }
@@ -99,7 +123,7 @@ struct OnboardingKeyStep: View {
             status
             HStack(spacing: 4) {
                 Text("少了：").foregroundStyle(Palette.secondary)
-                Text(p.hasVoices ? L("用你自己的声音") : L("自然的同传声音、你自己的声音")).fontWeight(.semibold).foregroundStyle(Palette.ink)
+                Text("用你自己的声音").fontWeight(.semibold).foregroundStyle(Palette.ink)
                 Text("（只有 Ling 支持）").foregroundStyle(Palette.secondary)
             }
             .font(.system(size: 12))
@@ -183,7 +207,7 @@ struct OnboardingKeyStep: View {
             line(Palette.error, why, Palette.accentInk)
         default:
             if clipboardEmpty {
-                line(Palette.error, other ? L("剪贴板里没有 sk- 开头的 key，请先去 \(settings.provider.name) 复制。")
+                line(Palette.error, other ? L("剪贴板里没有 key，请先去 \(settings.provider.name) 复制。")
                                           : L("剪贴板里没有 sk- 开头的 key，先在 Ling 开放平台复制。"), Palette.accentInk)
             } else {
                 Label(L("只保存在这台 Mac 上，只发给 \(settings.provider.name)"), systemImage: "lock")
@@ -199,28 +223,35 @@ struct OnboardingKeyStep: View {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.ok)
                     .frame(width: 24, height: 24).background(Circle().fill(Palette.okPale))
-                Text("已连接").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(ling.onboardingTextConnected ? L("已连接") : L("现在可用")).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 if case .ok(let s) = ling.keyState {
                     Text(L("\(settings.textModel) · 响应约 \(String(format: "%.1f", s)) 秒"))
                         .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
                 Spacer()
-                if let key = ling.key {
+                if inlinePreset || !other, let key = ling.key {
                     Text(AIKey.masked(key)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.secondary)
                 }
             }
             Divider()
             Text("现在可以用了").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
             HStack(spacing: 10) {
-                if Recognition.cloudOnly {
-                    benefit(L("实时翻译字幕"), L("识别和翻译一步完成"))
-                } else {
+                if let service = ling.onboardingASR {
+                    benefit(L("语音识别"), ling.transcribes ? service : L("识别和翻译一步完成"))
+                }
+                if ling.onboardingTextConnected, ling.onboardingASR == nil || ling.transcribes {
                     benefit(L("更准的翻译"), L("人名、术语前后一致"))
                 }
-                benefit(L("实时纪要"), L("会中每 45 秒更新"))
+                if ling.notesUsable, !ling.aiCheck.notesFailed, !Recognition.cloudOnly || ling.onboardingASR != nil {
+                    benefit(L("实时纪要"), L("会中每 45 秒更新"))
+                }
                 if ling.speaks { benefit(L("自然人声"), L("同传约 2 秒出声")) }
             }
-            Text("开会时，纪要会跟着字幕一起更新。").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            if Recognition.cloudOnly, ling.hearingServiceName == nil {
+                Text("请在设置 › AI 服务中配置语音识别").font(.system(size: 12)).foregroundStyle(Palette.accentInk)
+            } else if ling.notesUsable, !ling.aiCheck.notesFailed {
+                Text("开会时，纪要会跟着字幕一起更新。").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            }
         }
         .padding(22)
         .background(RoundedRectangle(cornerRadius: 16).fill(Color.white))
@@ -232,21 +263,21 @@ struct OnboardingKeyStep: View {
     private var withoutKey: some View {
         VStack(alignment: .leading, spacing: 16) {
             if Recognition.cloudOnly {
-                Text("Intel 版 Mac 需要接上 Ling 才能识别语音").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("请在设置 › AI 服务中配置语音识别").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 HStack(alignment: .top, spacing: 10) {
                     column(L("现在可用"), [L("查看以往的会议记录")],
                            head: Palette.secondary, fill: Palette.ground, check: true)
-                    column(L("接上 Ling 才有"), [L("实时翻译字幕和双语记录"), L("实时纪要和会后总结"), L("同声传译")],
+                    column(L("语音识别"), [L("实时翻译字幕和双语记录"), L("同声传译")],
                            head: Palette.accentInk, fill: Palette.accentPale, check: false)
                 }
-                Text("可以先进入应用，开会前在设置 › AI 服务里填上 Ling key 即可。")
+                Text("配置 AI 服务后可生成纪要")
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary)
             } else {
                 Text("先不接也行，基础功能照常能用").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 HStack(alignment: .top, spacing: 10) {
                     column(L("现在可用"), [L("实时翻译字幕"), L("双语文字记录"), L("同声传译（系统语音）")],
                            head: Palette.secondary, fill: Palette.ground, check: true)
-                    column(L("接上 Ling 才有"), [L("实时纪要和会后总结"), L("人名、术语前后一致"), L("自然人声，约 2 秒出声")],
+                    column(L("AI 服务"), [L("实时纪要和会后总结"), L("人名、术语前后一致")],
                            head: Palette.accentInk, fill: Palette.accentPale, check: false)
                 }
                 Text("随时可在纪要窗口或设置里接上，开完的会也能补出纪要。")
@@ -322,7 +353,7 @@ struct OnboardingKeyStep: View {
     private func pasteAndCheck() {
         if !draft.isEmpty { save(draft); return }
         let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard text.hasPrefix("sk-"), !text.contains(where: \.isWhitespace) else { clipboardEmpty = true; return }
+        guard !text.isEmpty, (other || text.hasPrefix("sk-")), !text.contains(where: \.isWhitespace) else { clipboardEmpty = true; return }
         save(text)
     }
 
@@ -341,8 +372,12 @@ struct OnboardingKeyStep: View {
                 return
             }
         }
+        let provider = settings.provider.id
         draft = ""
-        Task { await ling.setKey(k) }
+        Task {
+            guard settings.provider.id == provider else { return }
+            await ling.setKey(k)
+        }
     }
 }
 
@@ -353,8 +388,8 @@ struct OnboardingKeyFooter: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            if case .ok = ling.keyState {
-                primary(L("继续"), arrow: true, action: next)
+            if ling.onboardingAIReady {
+                primary(L("继续"), arrow: true) { skipping = false; next() }
             } else if skipping {
                 Button { skipping = false } label: {
                     Text("回去接上")

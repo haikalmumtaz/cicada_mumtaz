@@ -74,6 +74,7 @@ final class SpeakEngine {
     var onStatus: ((String) -> Void)?
     var onNotice: ((String) -> Void)?
     var translate: ((_ text: String, _ from: String, _ to: String, _ trace: TranslateTrace) async -> String?)?
+    var transcriptionService: (() -> AudioTranscriptionConfig?)?
     var transcribeLocally: ((_ wav: Data, _ language: String, _ service: AudioTranscriptionConfig) async throws -> String)?
     var interpret: ((_ wav: Data, _ from: String, _ to: String, _ trace: TranslateTrace) async -> (original: String, translation: String)?)?
     var onTiming: ((SentenceTiming) -> Void)?
@@ -319,12 +320,13 @@ final class SpeakEngine {
     // MARK: Transcriber
 
     private var inputFormat: AVAudioFormat? {
-        if settings.aiOmlxRecognize { return settings.omlxASRConfig == nil ? nil : Self.pressFormat }
+        if transcriptionService?() != nil || settings.omlxASRConfig != nil { return Self.pressFormat }
+        if settings.aiOmlxRecognize { return nil }
         return analyzerLocale == settings.speakFromLang.locale ? analyzerFormat : nil
     }
 
     func prepare() async {
-        guard !settings.aiOmlxRecognize else { return }
+        guard !settings.aiOmlxRecognize, transcriptionService?() == nil else { return }
         let lang = settings.speakFromLang
         guard analyzerLocale != lang.locale || analyzerFormat == nil else { return }
         do {
@@ -369,7 +371,7 @@ final class SpeakEngine {
     private func beginUtterance() -> RecognitionStream? {
         guard let format = inputFormat else { return nil }
         let lang = settings.speakFromLang
-        let service = settings.omlxASRConfig
+        let service = transcriptionService?() ?? settings.omlxASRConfig
         let stream: RecognitionStream = service == nil
             ? Recognition.startNow(lang.locale, drafts: true, format: format) : CaptureOnly(format: format)
         finals = []
@@ -638,11 +640,11 @@ final class SpeakEngine {
         let route = route?(to) ?? .system(nil)
         if case .stream = route, let device = outputDevice() { configureOutput(format: Self.streamFormat, device: device); try? out.start() }
         let interpret = self.interpret
-        let startMing = { Task { () -> (original: String, translation: String)? in
+        let startInterpretation = { Task { () -> (original: String, translation: String)? in
             guard u.service == nil, let wav, let interpret else { return nil }
             return await interpret(wav, from, to, trace)
         } }
-        let early = quiet ? nil : startMing()
+        let early = quiet ? nil : startInterpretation()
         Task {
             var text = await u.text.value
             finals = []
@@ -658,10 +660,11 @@ final class SpeakEngine {
             }
             if let service = u.service {
                 do {
+                    guard service == (transcriptionService?() ?? settings.omlxASRConfig) else { throw CancellationError() }
                     guard let wav, let transcribeLocally else { throw LingClient.Failure.noKey }
                     text = try await transcribeLocally(wav, from, service)
                 } catch {
-                    debugLog("speak: local transcription failed: \(error)")
+                    debugLog("speak: \(service.provider.rawValue) transcription failed: \(error)")
                     phase = .idle
                     onLive?(.idle, "", L("没听清你说的，没有说出去"))
                     probe?.finish()
@@ -669,8 +672,8 @@ final class SpeakEngine {
                 }
             }
             if !text.isEmpty { onLive?(.translating, text, "") }
-            let heard = await (early ?? startMing()).value
-            debugLog("speak: on-device heard \(text.count) chars, Ming \(heard.map { "\($0.original.count)" } ?? "-") chars")
+            let heard = await (early ?? startInterpretation()).value
+            debugLog("speak: recognized \(text.count) chars, combined interpretation \(heard.map { "\($0.original.count)" } ?? "-") chars")
             if let heard { text = heard.original }
             let short = EchoMatch.units(text).count < 3
             var echo = false
@@ -702,6 +705,7 @@ final class SpeakEngine {
             probe?.translation = result
             probe?.translatedAt = translatedAt
             probe?.via = result == nil ? "none" : trace.via
+            probe?.fallbacks = trace.fallbacks
             probe?.from = from
             probe?.to = to
             @MainActor func timing(voice: Double?, firstAudio: Double? = nil) -> SentenceTiming {
@@ -1008,4 +1012,3 @@ enum PressSpeech {
         return Measure(voiced: voiced, floor: floor, line: line)
     }
 }
-
