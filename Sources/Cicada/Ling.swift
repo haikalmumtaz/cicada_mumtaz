@@ -157,6 +157,45 @@ final class LingClient: ObservableObject {
     var config: () -> AIConfig = { AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash",
                                             voiceModel: "Ming-3.0-tts-0.5B", voiceBase: AIProvider.ling.base) }
     var audioTranscriptionConfig: () -> AudioTranscriptionConfig? = { nil }
+
+    enum OmlxASRCheck: Equatable {
+        case emptyModel, unreachable, unauthorized, http(Int), invalidResponse, missingModel, unknownType, wrongType, verified
+    }
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    func checkOmlxASR(model: String, key: String, session: URLSession? = nil) async -> OmlxASRCheck {
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else { return .emptyModel }
+        guard let base = AIProvider.omlx.base, base.scheme == "http", base.host == "localhost",
+              base.port == 8000, base.user == nil, base.password == nil else { return .unreachable }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        let localSession = session ?? URLSession(configuration: configuration)
+        var request = URLRequest(url: base.appendingPathComponent("models"), timeoutInterval: 10)
+        if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        do {
+            let (data, response) = try await localSession.data(for: request, delegate: NoRedirect())
+            guard let response = response as? HTTPURLResponse else { return .invalidResponse }
+            if response.statusCode == 401 || response.statusCode == 403 { return .unauthorized }
+            guard response.statusCode == 200 else { return .http(response.statusCode) }
+            guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let models = root["data"] as? [[String: Any]] else { return .invalidResponse }
+            guard let entry = models.first(where: { $0["id"] as? String == model }) else { return .missingModel }
+            guard let type = entry["model_type"] as? String, !type.isEmpty else { return .unknownType }
+            let kind = type.lowercased()
+            if kind == "audio_stt" { return .verified }
+            return ["llm", "vlm", "embedding", "reranker", "audio_tts", "audio_sts", "decision"].contains(kind)
+                ? .wrongType : .unknownType
+        } catch {
+            return .unreachable
+        }
+    }
     var provider: AIProvider { config().provider }
 
     var simulate: Failure?

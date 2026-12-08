@@ -12,6 +12,9 @@ struct AISettingsView: View {
     @State private var notesKeyDraft = ""
     @State private var editingNotesKey = false
     @State private var keyHint: (text: String, service: AIProvider.Kind?, key: String)?
+    @State private var omlxCheck: LingClient.OmlxASRCheck?
+    @State private var omlxChecking = false
+    @State private var omlxCheckGeneration = 0
 
     private var provider: AIProvider { settings.provider }
     private var name: String { provider.name }
@@ -19,9 +22,52 @@ struct AISettingsView: View {
     @State private var open: Set<String> = []
 
     var body: some View {
-        if provider.id == .custom { customPage }
-        else if provider.id == .chatgptSubscription { chatGPTPage }
-        else { servicePage }
+        Group {
+            if provider.id == .custom { customPage }
+            else if provider.id == .chatgptSubscription { chatGPTPage }
+            else { servicePage }
+        }
+        .onChange(of: settings.aiOmlxHearModel) { _, _ in invalidateOmlxCheck() }
+        .onChange(of: settings.aiOmlxRecognize) { _, _ in invalidateOmlxCheck() }
+        .onChange(of: ling.keyState) { _, _ in invalidateOmlxCheck() }
+        .onChange(of: draft) { _, _ in if provider.id == .omlx { invalidateOmlxCheck() } }
+    }
+
+    private func invalidateOmlxCheck() {
+        omlxCheckGeneration += 1
+        omlxCheck = nil
+        omlxChecking = false
+    }
+
+    private func testOmlxASR() {
+        invalidateOmlxCheck()
+        let generation = omlxCheckGeneration
+        let selectedModel = settings.aiOmlxHearModel
+        let key = AIKey.read("omlx") ?? ""
+        omlxChecking = true
+        Task {
+            let result = await ling.checkOmlxASR(model: selectedModel, key: key)
+            guard generation == omlxCheckGeneration, settings.aiOmlxRecognize,
+                  settings.aiOmlxHearModel == selectedModel, (AIKey.read("omlx") ?? "") == key else { return }
+            omlxChecking = false
+            omlxCheck = result
+        }
+    }
+
+    private var omlxCheckText: String {
+        if omlxChecking { return L("正在检查…") }
+        switch omlxCheck {
+        case nil: return L("尚未检查")
+        case .emptyModel: return L("请先填写 ASR 模型。")
+        case .unreachable: return L("无法连接本机 oMLX。请检查服务器是否运行。")
+        case .unauthorized: return L("oMLX 拒绝了 API key。请检查保存的 key。")
+        case .http(let code): return L("oMLX 检查失败（HTTP \(String(code))）。")
+        case .invalidResponse: return L("oMLX 返回的模型列表无效。")
+        case .missingModel: return L("oMLX 模型列表中找不到这个模型。")
+        case .unknownType: return L("已找到模型，但服务器未提供模型类型，无法确认它是 ASR。")
+        case .wrongType: return L("这个模型不是 AUDIO_STT。")
+        case .verified: return L("服务器已识别 AUDIO_STT 模型；尚未测试音频转写。")
+        }
     }
 
     private var chatGPTPage: some View {
@@ -510,7 +556,7 @@ struct AISettingsView: View {
             : [("mac", L("本机")), ("omlx", "oMLX")]
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Circle().fill(omlx ? Palette.accent : own ? (hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error) : Palette.ok)
+                Circle().fill(omlx ? (omlxCheck == .verified ? Palette.ok : omlxCheck == nil || omlxCheck == .unknownType ? Color(white: 0.75) : Palette.error) : own ? (hear?.ok == true ? Palette.ok : hear == nil ? Color(white: 0.75) : Palette.error) : Palette.ok)
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("语音识别").font(.system(size: 13)).foregroundStyle(Palette.ink)
@@ -530,7 +576,9 @@ struct AISettingsView: View {
             if omlx {
                 Text("需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
-                CommitField(label: L("模型"), placeholder: "mlx-community/whisper-large-v3-turbo-asr-8bit", value: settings.aiOmlxHearModel) {
+                CommitField(label: L("模型"), placeholder: "mlx-community/whisper-large-v3-turbo-asr-8bit", value: settings.aiOmlxHearModel,
+                            onEdit: invalidateOmlxCheck) {
+                    invalidateOmlxCheck()
                     settings.aiOmlxHearModel = $0
                     model.applyAIService()
                 }
@@ -539,6 +587,12 @@ struct AISettingsView: View {
                 }
                 Text("若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    SoftButton(omlxChecking ? L("正在检查…") : L("测试连接"), action: testOmlxASR).disabled(omlxChecking)
+                    Text(omlxCheckText).font(.system(size: 12))
+                        .foregroundStyle(omlxCheck == .verified ? Palette.ok : omlxCheck == nil || omlxCheck == .unknownType ? Palette.tertiary : Palette.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if own {
                 Text("需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
@@ -1175,6 +1229,7 @@ private struct CommitField: View {
     let label: String
     let placeholder: String
     let value: String
+    var onEdit: () -> Void = {}
     let onCommit: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -1189,6 +1244,7 @@ private struct CommitField: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1))
                 .focused($focused)
                 .onSubmit { commit() }
+                .onChange(of: text) { _, _ in if focused { onEdit() } }
                 .onChange(of: focused) { _, now in if !now { commit() } }
         }
         .onAppear { text = value }

@@ -1734,3 +1734,14 @@
 "需要 Apple 芯片和 macOS 15+；先启动 oMLX 并加载模型。默认 key 可留空，若开启 API key 验证再填写。" = "Apple silicon and macOS 15+ required. Start oMLX and load a model. You can leave the API key blank unless API key authentication is enabled.";
 "API key（可选；仅当 oMLX 要求时填写）" = "API key (optional; fill in only if oMLX requires it)";
 "整句翻译和纪要由本机 oMLX 处理，不会发给外部 AI 服务；实时字幕的半句译文仍由 Google 翻译。若服务器启用了 API key 验证，key 只发送给 localhost。" = "Full-sentence translation and notes run through oMLX on this Mac, not an external AI service; partial live-caption translations still use Google Translate. If the server requires an API key, it is sent only to localhost.";
+"尚未检查" = "Not tested";
+"请先填写 ASR 模型。" = "Enter an ASR model first.";
+"无法连接本机 oMLX。请检查服务器是否运行。" = "Cannot reach local oMLX. Check that the server is running.";
+"oMLX 拒绝了 API key。请检查保存的 key。" = "oMLX rejected the API key. Check the saved key.";
+"oMLX 检查失败（HTTP %@）。" = "oMLX check failed (HTTP %@).";
+"oMLX 返回的模型列表无效。" = "oMLX returned an invalid model list.";
+"oMLX 模型列表中找不到这个模型。" = "The model was not found in the oMLX model list.";
+"已找到模型，但服务器未提供模型类型，无法确认它是 ASR。" = "Model found, but its type cannot be verified as ASR from the server response.";
+"这个模型不是 AUDIO_STT。" = "This model is not AUDIO_STT.";
+"服务器已识别 AUDIO_STT 模型；尚未测试音频转写。" = "Server reports an AUDIO_STT model; audio transcription has not been tested.";
+"测试连接" = "Test connection";

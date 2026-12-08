@@ -8,6 +8,12 @@
     "items": [
       {
         "kind": "new",
+        "platforms": ["mac"],
+        "title": "可测试本机 oMLX 语音识别连接。",
+        "text": "检查服务器目录和 ASR 模型类型，不发送测试音频；服务器未提供类型时会明确提示。"
+      },
+      {
+        "kind": "new",
         "platforms": [
           "mac"
         ],

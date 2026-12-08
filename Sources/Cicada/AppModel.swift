@@ -293,7 +293,7 @@ final class AppModel: ObservableObject {
         }
         speak.transcribeLocally = { [weak self] wav, language, service in
             guard let self else { throw CancellationError() }
-            return try await self.ling.transcribe(wav, language: language, service: service).text
+            return try await self.ling.transcribe(wav, language: language, service: service, timeout: 12).text
         }
         speak.interpret = { [weak self] wav, from, to, trace in
             await self?.translator.interpret(wav: wav, source: from, target: to, trace: trace)

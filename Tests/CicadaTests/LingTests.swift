@@ -80,6 +80,34 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         return ling
     }
 
+    @Test func omlxASRCheckUsesOnlyLocalCatalogAndValidatesType() async {
+        let ling = client()
+        LingStub.reset(200, #"{"data":[{"id":"whisper","model_type":"audio_stt"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "local-key", session: ling.session) == .verified)
+        #expect(LingStub.sent.count == 1)
+        #expect(LingStub.sent.first?.host == "localhost")
+        #expect(LingStub.sent.first?.path == "/v1/models")
+        #expect(LingStub.sent.first?.auth == "Bearer local-key")
+        #expect(LingStub.bodies.first?.isEmpty == true)
+
+        LingStub.reset(200, #"{"data":[{"id":"whisper"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .unknownType)
+        #expect(LingStub.sent.first?.auth == nil)
+        LingStub.reset(200, #"{"data":[{"id":"whisper","model_type":"llm"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .wrongType)
+        LingStub.reset(200, #"{"data":[]}"#)
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .missingModel)
+        LingStub.reset(200, "invalid")
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .invalidResponse)
+        LingStub.reset(401, "{}")
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .unauthorized)
+        LingStub.reset(503, "{}")
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .http(503))
+        LingStub.reset(200, "{}")
+        #expect(await ling.checkOmlxASR(model: " ", key: "", session: ling.session) == .emptyModel)
+        #expect(LingStub.sent.isEmpty)
+    }
+
     @Test func omlxTranscriptionIsIndependentOfTheTranslationProviderAndAllowsNoKey() async throws {
         LingStub.reset(200, #"{"text":"Halo, apa kabar?","language":"indonesian"}"#)
         let ling = client()

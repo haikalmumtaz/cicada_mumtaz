@@ -1,7 +1,7 @@
 # Rencana Integrasi Bahasa Indonesia untuk Cicada
 
 > **Status:** Target subtitle Bahasa Indonesia dan jalur ASR oMLX untuk subtitle serta ucapan keluar sudah diimplementasikan di macOS; uji runtime belum selesai.
-> **Terakhir diperbarui:** 3 Desember 2026
+> **Terakhir diperbarui:** 7 Desember 2026
 > **Perangkat sasaran:** Mac mini Apple M2 Pro, unified memory 16 GB
 > **Aplikasi acuan:** [wquguru/cicada](https://github.com/wquguru/cicada) (macOS)
 > **Penanggung jawab:** Pengguna dan asisten pengembang
@@ -273,6 +273,8 @@ Perhatikan lisensi [Apache-2.0 Cicada](https://github.com/wquguru/cicada/blob/ma
 | 2026-12-03 | Tambahkan Bahasa Indonesia sebagai sumber dan sediakan ASR oMLX yang terpisah dari provider penerjemah. | Pilihan sumber `id-ID`, pemetaan label bahasa Whisper, pengaturan model oMLX, dan request multipart ke `localhost:8000/v1/audio/transcriptions` ditambahkan beserta tes unit. Teks hasil ASR diteruskan ke provider penerjemah yang sedang dipilih. Endpoint/model belum diuji terhadap server oMLX yang berjalan; hasil tes/build SwiftPM masih terhalang toolchain yang tidak menerima `swiftLanguageModes: [.v5]`. |
 | 2026-12-03 | Review jalur ASR dan fallback lokal. | Mode otomatis tidak lagi memaksa bahasa dari segmen sebelumnya. Rate limit ASR berlaku pada antrean server ASR, dan fallback Mac kembali memeriksa status Dictation. Endpoint lokal `/v1/models` merespons HTTP 401 tanpa key; transkripsi nyata belum diverifikasi. |
 | 2026-12-03 | Perbaiki hasil audit lima commit dan sambungkan ASR oMLX ke ucapan keluar. | Saat oMLX ASR dipilih, ucapan direkam lokal dan ditranskripsikan setelah frasa selesai tanpa meminta model Apple atau mengirim audio ke Ming. Hasil teks melalui penerjemah dan jalur suara yang ada; jika ASR atau terjemahan gagal, tidak ada suara yang dikirim. Jika oMLX dipilih sebagai penerjemah, Google hanya digunakan untuk subtitle parsial. Uji dengan server terautentikasi dan peserta kedua masih diperlukan. |
+| 2026-12-07 | Build menggunakan Xcode dan perbaiki argumen timeout yang hilang pada transkripsi ucapan keluar. | `scripts/build.sh` berhasil menghasilkan `build/Cicada.app`; `scripts/test.sh` lulus 390 tes dalam 55 suite, dengan tes mikrofon dan evaluasi tertentu dilewati. Uji runtime aplikasi, ASR oMLX, dan meeting nyata belum dilakukan. |
+| 2026-12-08 | Tambahkan tes eksplisit koneksi ASR oMLX di pengaturan. | Pemeriksaan membaca katalog localhost tanpa audio dan memerlukan metadata `audio_stt`; metadata yang tidak tersedia dilaporkan belum terverifikasi. Tes unit Ling lulus; transkripsi nyata dan tampilan aplikasi belum diuji. |
 
 ### Cara memperbarui dokumen
 
