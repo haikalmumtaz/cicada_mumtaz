@@ -25,7 +25,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Cicada</string>
 	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
+	<string>AppIcon.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.wquguru.cicada</string>
 	<key>CFBundleInfoDictionaryVersion</key>

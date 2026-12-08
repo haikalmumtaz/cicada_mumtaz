@@ -15,6 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN/Cicada" "$APP/Contents/MacOS/Cicada"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp Resources/sample/sample.m4a "$APP/Contents/Resources/"
 cp -R Resources/models/SpeakerEmbedding.mlpackage "$APP/Contents/Resources/"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"

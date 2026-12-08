@@ -51,7 +51,6 @@ struct AISettingsView: View {
             invalidateOmlxCheck()
             if enabled { testOmlxASR() }
         }
-        .onChange(of: ling.keyState) { _, _ in invalidateOmlxCheck() }
         .onChange(of: draft) { _, _ in if provider.id == .omlx { invalidateOmlxCheck() } }
         .onChange(of: omlxKeyDraft) { _, _ in invalidateOmlxCheck() }
     }
