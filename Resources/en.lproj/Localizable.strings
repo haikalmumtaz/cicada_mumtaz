@@ -164,6 +164,11 @@
 "需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。" = "Needs /audio/transcriptions, e.g. Qwen3-ASR or Whisper. Takes effect from the next meeting.";
 "需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。" = "Start oMLX at localhost:8000 and load an AUDIO_STT model, such as Whisper Large v3 Turbo. Audio stays on this Mac.";
 "若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。" = "If API key authentication is enabled in oMLX, Cicada reuses the saved oMLX key; otherwise, no key is needed.";
+"API key 可选；与 AI 服务的 oMLX key 共用，更改或移除会同时影响两处。" = "API key is optional and shared with the oMLX AI service; changes or removal affect both.";
+"已保存 key" = "Key saved";
+"oMLX key 已更改，请取消后重新输入。" = "The oMLX key changed. Cancel and enter it again.";
+"无法保存 oMLX key。请检查文件权限。" = "Could not save the oMLX key. Check file permissions.";
+"无法移除 oMLX key。请检查文件权限。" = "Could not remove the oMLX key. Check file permissions.";
 "填上模型才会用它识别。" = "Add a model to recognize with it.";
 "例如 qwen3-asr" = "e.g. qwen3-asr";
 "听一秒音频 %@ 秒" = "One second of audio in %@ s";
@@ -1740,8 +1745,8 @@
 "oMLX 拒绝了 API key。请检查保存的 key。" = "oMLX rejected the API key. Check the saved key.";
 "oMLX 检查失败（HTTP %@）。" = "oMLX check failed (HTTP %@).";
 "oMLX 返回的模型列表无效。" = "oMLX returned an invalid model list.";
-"oMLX 模型列表中找不到这个模型。" = "The model was not found in the oMLX model list.";
+"oMLX 模型列表中找不到这个模型。请填写目录中的模型 ID 或别名。" = "The model was not found in the oMLX model list. Enter the model ID or alias from the catalog.";
 "已找到模型，但服务器未提供模型类型，无法确认它是 ASR。" = "Model found, but its type cannot be verified as ASR from the server response.";
 "这个模型不是 AUDIO_STT。" = "This model is not AUDIO_STT.";
-"服务器已识别 AUDIO_STT 模型；尚未测试音频转写。" = "Server reports an AUDIO_STT model; audio transcription has not been tested.";
+"已连接 · 找到 AUDIO STT 模型" = "Connected · AUDIO STT model found";
 "测试连接" = "Test connection";

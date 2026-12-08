@@ -52,18 +52,18 @@ Isi seperlunya sebelum setiap sesi dan hindari data sensitif.
 
 ### Langkah
 
-1. [ ] Pastikan hasil build terbaru ada di `cicada_mumtaz/build/Cicada.app`; buka **Cicada Dev** melalui Finder.
-2. [ ] Periksa apakah aplikasi terbuka dan onboarding atau menu dapat diakses. Catat pesan error tanpa menyalin rahasia.
+1. [x] Pastikan hasil build terbaru ada di `cicada_mumtaz/build/Cicada.app`; buka **Cicada Dev** melalui Finder.
+2. [x] Periksa apakah aplikasi terbuka dan onboarding atau menu dapat diakses. Catat pesan error tanpa menyalin rahasia.
 3. [ ] Periksa pilihan target subtitle dan pastikan Bahasa Indonesia tersedia. Periksa juga pilihan bahasa sumber untuk ucapan keluar dan bahasa Inggris sebagai target suara.
 4. [ ] Catat provider terjemahan yang dipilih dan apakah endpoint-nya lokal atau eksternal. Jangan mengirim permintaan percobaan sampai tujuan dan persetujuannya jelas.
-5. [ ] Periksa pilihan pengenalan suara oMLX, alamat server, dan ID model yang dikonfigurasi. Catat ID model jika bukan informasi sensitif; jangan menyalin API key.
-6. [ ] Dengan persetujuan yang sesuai, periksa apakah server dan model ASR yang sudah tersedia siap digunakan. Jika server belum berjalan atau model belum ada, catat sebagai kendala; jangan menjalankan server atau mengunduh model secara diam-diam.
+5. [x] Periksa pilihan pengenalan suara oMLX, alamat server, dan ID model yang dikonfigurasi. Catat ID model jika bukan informasi sensitif; jangan menyalin API key.
+6. [x] Dengan persetujuan yang sesuai, periksa apakah server dan model ASR yang sudah tersedia siap digunakan. Jika server belum berjalan atau model belum ada, catat sebagai kendala; jangan menjalankan server atau mengunduh model secara diam-diam.
 7. [ ] Periksa perangkat mikrofon, output suara, dan status BlackHole tanpa mengubah perangkat default sistem.
 8. [ ] Catat izin yang diminta. Pengguna dapat menolak izin; tandai pengujian yang terpengaruh sebagai tertunda.
 
 **Lulus jika:** aplikasi terbuka, pilihan bahasa yang diperlukan terlihat, dan provider serta status prasyarat dipahami. Server atau model yang belum tersedia harus dicatat sebagai kendala untuk tahap yang membutuhkannya, bukan dianggap lulus.
 
-**Hasil dan kendala:** Belum diuji.
+**Hasil dan kendala (8 Desember 2026):** aplikasi terbuka dan konfigurasi ASR oMLX dapat dites. Tombol **Test connection** memperoleh HTTP 200 dan katalog berisi 3 model. ID yang disimpan di Cicada adalah `mlx-community/whisper-large-v3-turbo-asr-8bit`; oMLX mencantumkan `whisper-large-v3-turbo-asr-8bit` dengan tipe `audio_stt`, sehingga koneksi dan jenis model terverifikasi setelah penanganan prefix. Ini hanya verifikasi katalog, bukan transkripsi audio. Bahasa subtitle terlihat Bahasa Indonesia pada screenshot sebelumnya, tetapi bagian Interpreting masih `English → English`; provider terjemahan, tujuan datanya, dan perangkat audio belum diperiksa. Tahap 1 **sebagian selesai**.
 
 ## Tahap 2: Subtitle Inggris ke Indonesia
 
@@ -181,7 +181,7 @@ Isi seperlunya sebelum setiap sesi dan hindari data sensitif.
 
 | Tahap | Status | Tanggal | Hasil, kendala, atau langkah berikutnya |
 | --- | --- | --- | --- |
-| 1. Konfigurasi | Belum diuji | — | — |
+| 1. Konfigurasi | Sebagian | 2026-12-08 | Aplikasi terbuka; oMLX mengembalikan HTTP 200 dan katalog 3 model. Model ASR ditemukan sebagai `whisper-large-v3-turbo-asr-8bit` (`audio_stt`), sedangkan nilai Cicada memiliki prefix `mlx-community/`. Belum memeriksa provider/tujuan data terjemahan, pasangan bahasa Interpreting (masih English → English), perangkat audio, dan izin. Katalog hijau belum membuktikan transkripsi audio. |
 | 2. Subtitle Inggris → Indonesia | Belum diuji | — | — |
 | 3. Pengenalan Bahasa Indonesia | Belum diuji | — | — |
 | 4. Interpretasi dan mikrofon virtual | Belum diuji | — | — |

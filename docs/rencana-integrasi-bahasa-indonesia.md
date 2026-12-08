@@ -1,7 +1,7 @@
 # Rencana Integrasi Bahasa Indonesia untuk Cicada
 
 > **Status:** Target subtitle Bahasa Indonesia dan jalur ASR oMLX untuk subtitle serta ucapan keluar sudah diimplementasikan di macOS; uji runtime belum selesai.
-> **Terakhir diperbarui:** 7 Desember 2026
+> **Terakhir diperbarui:** 8 Desember 2026
 > **Perangkat sasaran:** Mac mini Apple M2 Pro, unified memory 16 GB
 > **Aplikasi acuan:** [wquguru/cicada](https://github.com/wquguru/cicada) (macOS)
 > **Penanggung jawab:** Pengguna dan asisten pengembang
@@ -275,6 +275,10 @@ Perhatikan lisensi [Apache-2.0 Cicada](https://github.com/wquguru/cicada/blob/ma
 | 2026-12-03 | Perbaiki hasil audit lima commit dan sambungkan ASR oMLX ke ucapan keluar. | Saat oMLX ASR dipilih, ucapan direkam lokal dan ditranskripsikan setelah frasa selesai tanpa meminta model Apple atau mengirim audio ke Ming. Hasil teks melalui penerjemah dan jalur suara yang ada; jika ASR atau terjemahan gagal, tidak ada suara yang dikirim. Jika oMLX dipilih sebagai penerjemah, Google hanya digunakan untuk subtitle parsial. Uji dengan server terautentikasi dan peserta kedua masih diperlukan. |
 | 2026-12-07 | Build menggunakan Xcode dan perbaiki argumen timeout yang hilang pada transkripsi ucapan keluar. | `scripts/build.sh` berhasil menghasilkan `build/Cicada.app`; `scripts/test.sh` lulus 390 tes dalam 55 suite, dengan tes mikrofon dan evaluasi tertentu dilewati. Uji runtime aplikasi, ASR oMLX, dan meeting nyata belum dilakukan. |
 | 2026-12-08 | Tambahkan tes eksplisit koneksi ASR oMLX di pengaturan. | Pemeriksaan membaca katalog localhost tanpa audio dan memerlukan metadata `audio_stt`; metadata yang tidak tersedia dilaporkan belum terverifikasi. Tes unit Ling lulus; transkripsi nyata dan tampilan aplikasi belum diuji. |
+| 2026-12-08 | Tambahkan pengelolaan key pada pengaturan ASR oMLX. | Key opsional disimpan di `AIKey` oMLX yang sama dengan layanan AI, tanpa menampilkan key tersimpan atau menjalankan tes saat menyimpan. Pengubahan dan penghapusan juga memengaruhi layanan AI oMLX; pemeriksaan koneksi tetap eksplisit. `scripts/test.sh --filter LingTests` lulus 49 tes dan format keempat file lokalisasi lulus `plutil`. `scripts/strings.py` gagal pada kompilasi iOS karena simbol ChatGPT tidak ditemukan; skrip itu tanpa disadari memulai build iOS dan menghapus lalu membuat ulang `ios/build/Cicada.app` sebelum gagal. Bundle Mac tidak dibangun. Uji tampilan dan transkripsi nyata masih diperlukan. |
+| 2026-12-08 | Diagnosa pencocokan model ASR oMLX. | oMLX terpasang 0.8.2; GET katalog localhost tanpa key menghasilkan 401, sehingga ID katalog aktual tidak diketahui. Kode server menampilkan alias dalam katalog dan resolver transkripsi menerima penghapusan satu prefix. Pemeriksaan Cicada sekarang mendahulukan ID persis lalu mencoba tanpa satu prefix, tanpa menebak alias; contoh kolom bukan bukti model terpasang. `scripts/test.sh --filter LingTests` lulus 50 tes; keempat lokalisasi dan JSON changelog valid. Tidak membaca key, mengirim audio, mengubah server, menjalankan `scripts/strings.py`, atau membangun bundle; pemeriksaan katalog bukan bukti transkripsi nyata. |
+| 2026-12-08 | Hapus rincian debug dari hasil tes koneksi oMLX. | UI hanya menampilkan hasil ringkas tes koneksi; pengumpulan dan tampilan HTTP/katalog model dihapus. Pencocokan prefix tetap ada. 50 tes Ling dan build macOS lulus; transkripsi audio belum diuji ulang. |
+| 2026-12-08 | Uji ulang katalog ASR lokal saat pengaturan AI dibuka. | Jika ASR oMLX aktif, layar AI Service menguji katalog localhost otomatis; mengaktifkannya juga langsung memicu tes. Tidak ada audio yang direkam. Status tetap bersifat sementara dan diperiksa ulang saat layar dibuka lagi. |
 
 ### Cara memperbarui dokumen
 

@@ -164,6 +164,11 @@
 "需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。" = "/audio/transcriptions를 지원해야 합니다(예: Qwen3-ASR, Whisper). 다음 회의부터 적용됩니다.";
 "需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。" = "localhost:8000에서 oMLX를 실행하고 Whisper Large v3 Turbo와 같은 AUDIO_STT 모델을 로드하세요. 음성은 이 Mac 안에서만 처리됩니다.";
 "若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。" = "oMLX에서 API 키 인증을 켠 경우 AI 서비스에 저장된 oMLX 키를 재사용합니다. 인증을 끄면 키가 필요하지 않습니다.";
+"API key 可选；与 AI 服务的 oMLX key 共用，更改或移除会同时影响两处。" = "API key는 선택 사항이며 AI 서비스의 oMLX key와 공유됩니다. 변경하거나 삭제하면 양쪽에 적용됩니다.";
+"已保存 key" = "key 저장됨";
+"oMLX key 已更改，请取消后重新输入。" = "oMLX key가 변경되었습니다. 취소한 후 다시 입력하세요.";
+"无法保存 oMLX key。请检查文件权限。" = "oMLX key를 저장할 수 없습니다. 파일 권한을 확인하세요.";
+"无法移除 oMLX key。请检查文件权限。" = "oMLX key를 삭제할 수 없습니다. 파일 권한을 확인하세요.";
 "填上模型才会用它识别。" = "모델을 입력해야 그 모델로 인식합니다.";
 "例如 qwen3-asr" = "예: qwen3-asr";
 "听一秒音频 %@ 秒" = "1초 음성을 %@초에 인식";
@@ -1740,8 +1745,8 @@
 "oMLX 拒绝了 API key。请检查保存的 key。" = "oMLX가 API key를 거부했습니다. 저장된 key를 확인하세요.";
 "oMLX 检查失败（HTTP %@）。" = "oMLX 확인 실패 (HTTP %@).";
 "oMLX 返回的模型列表无效。" = "oMLX 모델 목록이 올바르지 않습니다.";
-"oMLX 模型列表中找不到这个模型。" = "oMLX 모델 목록에서 이 모델을 찾을 수 없습니다.";
+"oMLX 模型列表中找不到这个模型。请填写目录中的模型 ID 或别名。" = "oMLX 모델 목록에서 이 모델을 찾을 수 없습니다. 목록의 모델 ID 또는 별칭을 입력하세요.";
 "已找到模型，但服务器未提供模型类型，无法确认它是 ASR。" = "모델을 찾았지만 서버 정보로 ASR 유형을 확인할 수 없습니다.";
 "这个模型不是 AUDIO_STT。" = "이 모델은 AUDIO_STT가 아닙니다.";
-"服务器已识别 AUDIO_STT 模型；尚未测试音频转写。" = "서버가 AUDIO_STT 모델로 보고했습니다. 음성 변환은 아직 테스트하지 않았습니다.";
+"已连接 · 找到 AUDIO STT 模型" = "연결됨 · AUDIO STT 모델을 찾았습니다";
 "测试连接" = "연결 테스트";

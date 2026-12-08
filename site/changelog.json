@@ -7,6 +7,30 @@
     "image": null,
     "items": [
       {
+        "kind": "improved",
+        "platforms": ["mac"],
+        "title": "打开 AI 服务设置时自动检查本机 oMLX ASR。",
+        "text": "仅在启用 oMLX 语音识别时检查本机目录，不录音；重新打开设置会重新验证当前连接。"
+      },
+      {
+        "kind": "improved",
+        "platforms": ["mac"],
+        "title": "简化 oMLX 连接检查结果。",
+        "text": "移除 HTTP 和目录模型调试详情，只保留连接与模型类型的检查结果。"
+      },
+      {
+        "kind": "fix",
+        "platforms": ["mac"],
+        "title": "修复 oMLX 语音模型带前缀时的目录检查。",
+        "text": "支持服务器识别的单层前缀；别名请使用目录中的 ID。检查不代表音频转写已验证。"
+      },
+      {
+        "kind": "new",
+        "platforms": ["mac"],
+        "title": "可直接在 oMLX 语音识别设置中管理 API key。",
+        "text": "key 与 oMLX AI 服务共用；保存不会自动测试连接。"
+      },
+      {
         "kind": "new",
         "platforms": ["mac"],
         "title": "可测试本机 oMLX 语音识别连接。",

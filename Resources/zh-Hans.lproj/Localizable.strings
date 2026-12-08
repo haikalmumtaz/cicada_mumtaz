@@ -149,6 +149,11 @@
 "需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。" = "需支持 /audio/transcriptions，例如 Qwen3-ASR、Whisper。下一场会议起生效。";
 "需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。" = "需启动 localhost:8000 的 oMLX，并加载 AUDIO_STT 模型，例如 Whisper Large v3 Turbo。音频只发到本机。";
 "若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。" = "若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。";
+"API key 可选；与 AI 服务的 oMLX key 共用，更改或移除会同时影响两处。" = "API key 可选；与 AI 服务的 oMLX key 共用，更改或移除会同时影响两处。";
+"已保存 key" = "已保存 key";
+"oMLX key 已更改，请取消后重新输入。" = "oMLX key 已更改，请取消后重新输入。";
+"无法保存 oMLX key。请检查文件权限。" = "无法保存 oMLX key。请检查文件权限。";
+"无法移除 oMLX key。请检查文件权限。" = "无法移除 oMLX key。请检查文件权限。";
 "填上模型才会用它识别。" = "填上模型才会用它识别。";
 "例如 qwen3-asr" = "例如 qwen3-asr";
 "听一秒音频 %@ 秒" = "听一秒音频 %@ 秒";
@@ -1622,8 +1627,8 @@
 "oMLX 拒绝了 API key。请检查保存的 key。" = "oMLX 拒绝了 API key。请检查保存的 key。";
 "oMLX 检查失败（HTTP %@）。" = "oMLX 检查失败（HTTP %@）。";
 "oMLX 返回的模型列表无效。" = "oMLX 返回的模型列表无效。";
-"oMLX 模型列表中找不到这个模型。" = "oMLX 模型列表中找不到这个模型。";
+"oMLX 模型列表中找不到这个模型。请填写目录中的模型 ID 或别名。" = "oMLX 模型列表中找不到这个模型。请填写目录中的模型 ID 或别名。";
 "已找到模型，但服务器未提供模型类型，无法确认它是 ASR。" = "已找到模型，但服务器未提供模型类型，无法确认它是 ASR。";
 "这个模型不是 AUDIO_STT。" = "这个模型不是 AUDIO_STT。";
-"服务器已识别 AUDIO_STT 模型；尚未测试音频转写。" = "服务器已识别 AUDIO_STT 模型；尚未测试音频转写。";
+"已连接 · 找到 AUDIO STT 模型" = "已连接 · 找到 AUDIO STT 模型";
 "测试连接" = "测试连接";

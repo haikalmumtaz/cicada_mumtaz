@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+enum OmlxKeyEdit {
+    enum Result { case saved, empty, changed, failed }
+
+    static func save(_ draft: String, original: String?) -> Result {
+        let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return .empty }
+        guard AIKey.read("omlx") == original else { return .changed }
+        return AIKey.save(key, "omlx") ? .saved : .failed
+    }
+}
+
 struct AISettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var ling: LingClient
@@ -15,6 +26,11 @@ struct AISettingsView: View {
     @State private var omlxCheck: LingClient.OmlxASRCheck?
     @State private var omlxChecking = false
     @State private var omlxCheckGeneration = 0
+    @State private var omlxKeyDraft = ""
+    @State private var editingOmlxKey = false
+    @State private var originalOmlxKey: String?
+    @State private var omlxKeyError: String?
+    @State private var omlxKeyRevision = 0
 
     private var provider: AIProvider { settings.provider }
     private var name: String { provider.name }
@@ -27,10 +43,17 @@ struct AISettingsView: View {
             else if provider.id == .chatgptSubscription { chatGPTPage }
             else { servicePage }
         }
+        .onAppear {
+            if settings.aiOmlxRecognize { testOmlxASR() }
+        }
         .onChange(of: settings.aiOmlxHearModel) { _, _ in invalidateOmlxCheck() }
-        .onChange(of: settings.aiOmlxRecognize) { _, _ in invalidateOmlxCheck() }
+        .onChange(of: settings.aiOmlxRecognize) { _, enabled in
+            invalidateOmlxCheck()
+            if enabled { testOmlxASR() }
+        }
         .onChange(of: ling.keyState) { _, _ in invalidateOmlxCheck() }
         .onChange(of: draft) { _, _ in if provider.id == .omlx { invalidateOmlxCheck() } }
+        .onChange(of: omlxKeyDraft) { _, _ in invalidateOmlxCheck() }
     }
 
     private func invalidateOmlxCheck() {
@@ -54,6 +77,25 @@ struct AISettingsView: View {
         }
     }
 
+    private func saveOmlxKey() {
+        switch OmlxKeyEdit.save(omlxKeyDraft, original: originalOmlxKey) {
+        case .saved:
+            omlxKeyDraft = ""
+            editingOmlxKey = false
+            originalOmlxKey = nil
+            omlxKeyError = nil
+            omlxKeyRevision += 1
+            if provider.id == .omlx { draft = ""; editing = false; keyHint = nil }
+            invalidateOmlxCheck()
+        case .empty: break
+        case .changed: omlxKeyError = L("oMLX key 已更改，请取消后重新输入。")
+        case .failed:
+            omlxKeyRevision += 1
+            invalidateOmlxCheck()
+            omlxKeyError = L("无法保存 oMLX key。请检查文件权限。")
+        }
+    }
+
     private var omlxCheckText: String {
         if omlxChecking { return L("正在检查…") }
         switch omlxCheck {
@@ -63,10 +105,10 @@ struct AISettingsView: View {
         case .unauthorized: return L("oMLX 拒绝了 API key。请检查保存的 key。")
         case .http(let code): return L("oMLX 检查失败（HTTP \(String(code))）。")
         case .invalidResponse: return L("oMLX 返回的模型列表无效。")
-        case .missingModel: return L("oMLX 模型列表中找不到这个模型。")
+        case .missingModel: return L("oMLX 模型列表中找不到这个模型。请填写目录中的模型 ID 或别名。")
         case .unknownType: return L("已找到模型，但服务器未提供模型类型，无法确认它是 ASR。")
         case .wrongType: return L("这个模型不是 AUDIO_STT。")
-        case .verified: return L("服务器已识别 AUDIO_STT 模型；尚未测试音频转写。")
+        case .verified: return L("已连接 · 找到 AUDIO STT 模型")
         }
     }
 
@@ -585,10 +627,48 @@ struct AISettingsView: View {
                 if settings.aiOmlxHearModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("填上模型才会用它识别。").font(.system(size: 12)).foregroundStyle(Palette.warn)
                 }
-                Text("若 oMLX 开启了 API key 验证，会复用 AI 服务中保存的 oMLX key；否则无需 key。")
+                Text("API key 可选；与 AI 服务的 oMLX key 共用，更改或移除会同时影响两处。")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
+                let savedKey = AIKey.read("omlx")
+                let _ = omlxKeyRevision
                 HStack(spacing: 8) {
-                    SoftButton(omlxChecking ? L("正在检查…") : L("测试连接"), action: testOmlxASR).disabled(omlxChecking)
+                    fieldLabel("key")
+                    if savedKey != nil && !editingOmlxKey {
+                        Text("已保存 key").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        SoftButton(L("更换")) {
+                            originalOmlxKey = AIKey.read("omlx")
+                            omlxKeyDraft = ""; omlxKeyError = nil; editingOmlxKey = true
+                        }
+                        SoftButton(L("移除")) {
+                            if AIKey.remove("omlx") {
+                                omlxKeyError = nil; originalOmlxKey = nil; omlxKeyRevision += 1
+                                if provider.id == .omlx { draft = ""; editing = false; keyHint = nil }
+                                invalidateOmlxCheck()
+                            } else { omlxKeyError = L("无法移除 oMLX key。请检查文件权限。") }
+                        }
+                    } else {
+                        SecureField(L("API key（可选；仅当 oMLX 要求时填写）"), text: $omlxKeyDraft)
+                            .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.line, lineWidth: 1))
+                            .onSubmit(saveOmlxKey)
+                        SoftButton(L("保存"), dark: true, action: saveOmlxKey)
+                            .disabled(omlxKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        if editingOmlxKey {
+                            SoftButton(L("取消")) {
+                                omlxKeyDraft = ""; editingOmlxKey = false; omlxKeyError = nil; originalOmlxKey = nil
+                            }
+                        }
+                    }
+                }
+                if let error = omlxKeyError {
+                    Text(error).font(.system(size: 12)).foregroundStyle(Palette.error).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    SoftButton(omlxChecking ? L("正在检查…") : L("测试连接"), action: testOmlxASR)
+                        .disabled(omlxChecking || editingOmlxKey || !omlxKeyDraft.isEmpty)
                     Text(omlxCheckText).font(.system(size: 12))
                         .foregroundStyle(omlxCheck == .verified ? Palette.ok : omlxCheck == nil || omlxCheck == .unknownType ? Palette.tertiary : Palette.error)
                         .fixedSize(horizontal: false, vertical: true)

@@ -31,14 +31,20 @@ enum AIKey {
     @discardableResult
     static func save(_ key: String, _ service: String = "ling") -> Bool {
         let ok = write(key, service)
-        cached[service] = .some(ok ? key : nil)
+        if ok { cached[service] = .some(key) } else { cached.removeValue(forKey: service) }
         return ok
     }
 
-    static func remove(_ service: String = "ling") {
-        try? FileManager.default.removeItem(at: file(service))
+    @discardableResult
+    static func remove(_ service: String = "ling") -> Bool {
+        do {
+            if FileManager.default.fileExists(atPath: file(service).path) {
+                try FileManager.default.removeItem(at: file(service))
+            }
+        } catch { return false }
         if service == "ling", folderOverride == nil { LegacyKeychain.delete() }
         cached[service] = .some(nil)
+        return true
     }
 
     @discardableResult
@@ -186,7 +192,9 @@ final class LingClient: ObservableObject {
             guard response.statusCode == 200 else { return .http(response.statusCode) }
             guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let models = root["data"] as? [[String: Any]] else { return .invalidResponse }
-            guard let entry = models.first(where: { $0["id"] as? String == model }) else { return .missingModel }
+            let exact = models.first { $0["id"] as? String == model }
+            let unprefixed = model.firstIndex(of: "/").map { String(model[model.index(after: $0)...]) }
+            guard let entry = exact ?? unprefixed.flatMap({ id in models.first { $0["id"] as? String == id } }) else { return .missingModel }
             guard let type = entry["model_type"] as? String, !type.isEmpty else { return .unknownType }
             let kind = type.lowercased()
             if kind == "audio_stt" { return .verified }

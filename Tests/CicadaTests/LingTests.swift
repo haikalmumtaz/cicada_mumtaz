@@ -80,6 +80,25 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         return ling
     }
 
+    @Test func omlxKeyEditingIsExplicitAndSharedWithoutRequests() throws {
+        let ling = client()
+        ling.config = { AIConfig(provider: .openai, base: AIProvider.openai.base, textModel: "gpt-test") }
+        LingStub.reset(200, "{}")
+        #expect(OmlxKeyEdit.save("  local-key  ", original: nil) == .saved)
+        #expect(AIKey.read("omlx") == "local-key")
+        #expect(ling.key == nil)
+        let attributes = try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent("ai-key-omlx").path)
+        #expect((attributes[.posixPermissions] as? Int) == 0o600)
+        #expect(OmlxKeyEdit.save("  ", original: "local-key") == .empty)
+        #expect(OmlxKeyEdit.save("replacement", original: nil) == .changed)
+        #expect(AIKey.read("omlx") == "local-key")
+        #expect(OmlxKeyEdit.save("replacement", original: "local-key") == .saved)
+        #expect(AIKey.read("omlx") == "replacement")
+        #expect(AIKey.remove("omlx"))
+        #expect(AIKey.read("omlx") == nil)
+        #expect(LingStub.sent.isEmpty)
+    }
+
     @Test func omlxASRCheckUsesOnlyLocalCatalogAndValidatesType() async {
         let ling = client()
         LingStub.reset(200, #"{"data":[{"id":"whisper","model_type":"audio_stt"}]}"#)
@@ -108,6 +127,22 @@ final class LingStub: URLProtocol, @unchecked Sendable {
         #expect(LingStub.sent.isEmpty)
     }
 
+    @Test func omlxASRCheckMatchesOnlyServerSupportedPrefixAndPrefersExactID() async {
+        let ling = client()
+        LingStub.reset(200, #"{"data":[{"id":"whisper-large-v3-turbo-asr-8bit","model_type":"audio_stt"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "mlx-community/whisper-large-v3-turbo-asr-8bit", key: "", session: ling.session) == .verified)
+        #expect(await ling.checkOmlxASR(model: "other/extra/whisper-large-v3-turbo-asr-8bit", key: "", session: ling.session) == .missingModel)
+        LingStub.reset(200, #"{"data":[{"id":"speech-alias","model_type":"audio_stt"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "mlx-community/speech-alias", key: "", session: ling.session) == .verified)
+        #expect(await ling.checkOmlxASR(model: "mlx-community/whisper-large-v3-turbo-asr-8bit", key: "", session: ling.session) == .missingModel)
+        LingStub.reset(200, #"{"data":[{"id":"whisper","model_type":"audio_stt"},{"id":"vendor/whisper","model_type":"llm"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "vendor/whisper", key: "", session: ling.session) == .wrongType)
+        LingStub.reset(200, #"{"data":[{"id":"whisper"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "vendor/whisper", key: "", session: ling.session) == .unknownType)
+        LingStub.reset(200, #"{"data":[{"model_type":"audio_stt"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "whisper", key: "", session: ling.session) == .missingModel)
+    }
+
     @Test func omlxTranscriptionIsIndependentOfTheTranslationProviderAndAllowsNoKey() async throws {
         LingStub.reset(200, #"{"text":"Halo, apa kabar?","language":"indonesian"}"#)
         let ling = client()
@@ -119,6 +154,9 @@ final class LingStub: URLProtocol, @unchecked Sendable {
 
         #expect(ling.transcribes)
         #expect(ling.hearingServiceName == "oMLX")
+        LingStub.reset(200, #"{"data":[{"id":"whisper-large-v3-turbo-asr-8bit","model_type":"audio_stt"}]}"#)
+        #expect(await ling.checkOmlxASR(model: "mlx-community/whisper-large-v3-turbo-asr-8bit", key: "", session: ling.session) == .verified)
+        LingStub.reset(200, #"{"text":"Halo, apa kabar?","language":"indonesian"}"#)
         let heard = try await ling.transcribe(Data("wav".utf8), language: "id")
 
         #expect(heard.text == "Halo, apa kabar?")
